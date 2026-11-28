@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Training artifacts and datasets
+ml/data/
+ml/training/runs/
+ml/training/bayesian_optim/
+ml/models/*_saved_model/
+*.pt
+*.zip
+
+# Secrets
+.env

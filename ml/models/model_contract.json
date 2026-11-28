@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "detector": {
+    "file": "sign_detector.tflite",
+    "architecture": "yolov8n",
+    "classes": ["sign"],
+    "input": {
+      "shape": [1, 640, 640, 3],
+      "dtype": "float32",
+      "layout": "NHWC",
+      "channel_order": "RGB",
+      "normalization": "pixel / 255",
+      "resize": "letterbox",
+      "letterbox_pad_value": 114
+    },
+    "output": {
+      "shape": [1, 5, 8400],
+      "format": "yolov8",
+      "rows": ["cx", "cy", "w", "h", "score"],
+      "coordinates": "normalized 0..1 relative to the 640x640 letterboxed input"
+    },
+    "score_threshold": 0.25,
+    "nms_iou_threshold": 0.25
+  },
+  "classifier": {
+    "file": "sign_classifier.tflite",
+    "file_int8": "sign_classifier_int8.tflite",
+    "labels_file": "labels.txt",
+    "input": {
+      "shape": [1, 50, 50, 3],
+      "dtype": "float32",
+      "layout": "NHWC",
+      "channel_order": "BGR",
+      "normalization": "pixel / 255",
+      "resize": "stretch"
+    },
+    "output": {
+      "shape": [1, 15],
+      "activation": "softmax"
+    }
+  }
+}

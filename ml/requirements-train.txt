@@ -1,0 +1,14 @@
+# Training / export (notebooks in training/). A GPU machine or Colab is recommended.
+-r requirements.txt
+ultralytics
+roboflow
+torch
+tensorflow>=2.16
+keras-tuner
+pandas
+seaborn
+scikit-learn
+matplotlib
+pillow
+tqdm
+jupyter
