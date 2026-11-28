@@ -1,7 +1,0 @@
-package-lock.json
-android/
-ios/
-modules/*/android/build/
-dist/
-assets/models/
-src/ml/generatedModels.ts

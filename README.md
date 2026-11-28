@@ -1,7 +1,24 @@
 # Kranskan: real-time road sign recognition
 
-Mobile app (Android + iOS) that recognizes road signs from the phone camera, fully on-device.
-Two models: a **detector** (YOLO) finds signs, a **classifier** (CNN) names them. Both run as TensorFlow Lite.
+Installable web app for recognizing road signs directly on an iPhone or Android device. The browser runs the YOLO detector and CNN classifier with ONNX Runtime. GitHub Pages serves the app and model files.
+
+[Open Kranskan on GitHub Pages](https://couzzzn.github.io/kranskan/)
+
+## Web app
+
+On iOS, open Kranskan in Safari and choose **Share → Add to Home Screen**. On Android, open it in Chrome and choose **Install app** from the menu. Wait for **Ready offline** before going into airplane mode. Allow camera access when starting the scanner.
+
+For local development, run these commands from the repository root.
+
+```sh
+cd web
+npm ci
+npm run dev
+```
+
+Vite serves the app at `/kranskan/`. Use `npm run build` and `npm run preview` to test the production service worker. Run `npm run typecheck`, `npm run lint` and `npm test` from `web/`. The parity suites use the Python environment in `ml/.venv` or the interpreter specified by `KRANSKAN_PYTHON`. Set up the environment with `python3 -m venv ml/.venv` and `ml/.venv/bin/python -m pip install -r ml/requirements.txt` on Unix, or use the PowerShell steps below.
+
+For GitHub Pages, set **Settings → Pages → Source** to **GitHub Actions** in this public repository. The workflow builds and deploys `web/dist` on pushes to `master`. The scanner uses HTTPS for camera access and service worker registration. [Deployment workflow](.github/workflows/deploy-pages.yml)
 
 ## Project structure
 
@@ -35,7 +52,7 @@ kranskan/
 │   └── requirements-export.txt      # ONNX export (Python 3.11, separate env)
 ├── docs/
 │   └── frontend-notes.md            # How to integrate the models in the app
-└── mobile/                          # Expo / React Native scanner, settings and benchmarks
+└── web/                             # React PWA, tests and static build
 ```
 
 ## Backend quick start (Windows, Python 3.12)
@@ -79,5 +96,5 @@ Then update `labels.txt` and `model_contract.json`
 - [x] Reference pipeline + tests working with the bundled models.
 - [ ] Collect/label a Polish road sign dataset (current 15 classes are placeholders).
 - [ ] Retrain detector (YOLOv10 per project doc) and classifier; export TFLite.
-- [x] Mobile app implementation. See [mobile setup and verification](mobile/README.md).
-- [ ] On-device benchmarks: FPS, inference time, RAM, battery, temperature.
+- [x] Browser scanner, settings, history, and benchmark reporting.
+- [ ] Record benchmarks on a physical iPhone and Android device.
