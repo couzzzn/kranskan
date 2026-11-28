@@ -12,6 +12,7 @@ kranskan/
 │   │   ├── sign_detector.tflite
 │   │   ├── sign_classifier.tflite
 │   │   ├── sign_classifier_int8.tflite
+│   │   ├── *.onnx                   # Same three models for the web app (onnxruntime-web)
 │   │   ├── labels.txt
 │   │   └── model_contract.json      # Input/output spec shared with the frontend
 │   ├── signrec/                     # Python reference implementation of the pipeline
@@ -24,12 +25,14 @@ kranskan/
 │   │   ├── detector_yolov10.ipynb   #   YOLOv10 variant (target per project doc)
 │   │   ├── classifier_cnn.ipynb     #   CNN + Bayesian hyperparameter search
 │   │   ├── prune_detector.py
+│   │   ├── export_onnx.py           #   TFLite -> ONNX (run in the export env)
 │   │   ├── hyperparams_bo_results.csv
 │   │   └── calibration_20x128x128x3_float32.npy
 │   ├── samples/                     # Parity sample for the frontend (image + expected output)
 │   ├── tests/                       # pytest suite (synthetic images, no dataset needed)
 │   ├── requirements.txt             # Runtime + tests
-│   └── requirements-train.txt       # Training extras
+│   ├── requirements-train.txt       # Training extras
+│   └── requirements-export.txt      # ONNX export (Python 3.11, separate env)
 ├── docs/
 │   └── frontend-notes.md            # How to integrate the models in the app
 └── mobile/                          # Expo / React Native scanner, settings and benchmarks
@@ -58,8 +61,18 @@ Datasets are not stored in the repo:
 - Classification: `ml/data/classification/` with `Train/<class_id>/*.png`, `Test/*.png`,
   `labels.csv` (`ClassId,Name`) and `test_labels.csv` (`ClassId,Path`).
 
-After exporting new models, copy them into `ml/models/`, update `labels.txt` and `model_contract.json`
-(bump `version`), regenerate `samples/synthetic_scene.expected.json`, and run the tests.
+After exporting new models, copy them into `ml/models/` and convert them to ONNX:
+
+```powershell
+cd ml
+py -3.11 -m venv .venv-export
+.venv-export\Scripts\python -m pip install -r requirements-export.txt
+.venv-export\Scripts\python training\export_onnx.py
+```
+
+Then update `labels.txt` and `model_contract.json`
+(bump `version`), regenerate `samples/synthetic_scene.expected.json`, and run the tests
+(they also check that the ONNX models match the TFLite ones).
 
 ## Status / next steps
 

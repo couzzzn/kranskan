@@ -11,6 +11,7 @@ All files are in [`ml/models/`](../ml/models/):
 | `sign_detector.tflite` | Finds signs in a frame (returns boxes only, one class: `sign`) |
 | `sign_classifier.tflite` | Names a cropped sign (15 classes, float32) |
 | `sign_classifier_int8.tflite` | Same classifier, INT8 quantized (4x smaller, slightly faster) |
+| `*.onnx` (`file_onnx`, `file_int8_onnx` in the contract) | The same three models converted for the web app (`onnxruntime-web`). Identical NHWC shapes, dtypes, INT8 scales and pre/post-processing. Use `session.inputNames[0]` / `outputNames[0]` (tensor names end with `:0`). Outputs match TFLite within boxes ±0.01, scores ±0.02. |
 | `labels.txt` | Class names, one per line, the line index is the `class_id` |
 | `model_contract.json` | **Single source of truth** for shapes, normalization, thresholds |
 

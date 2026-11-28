@@ -1,7 +1,8 @@
 {
-  "version": 2,
+  "version": 3,
   "detector": {
     "file": "sign_detector.tflite",
+    "file_onnx": "sign_detector.onnx",
     "architecture": "yolov8n",
     "classes": ["sign"],
     "input": {
@@ -26,6 +27,8 @@
   "classifier": {
     "file": "sign_classifier.tflite",
     "file_int8": "sign_classifier_int8.tflite",
+    "file_onnx": "sign_classifier.onnx",
+    "file_int8_onnx": "sign_classifier_int8.onnx",
     "labels_file": "labels.txt",
     "input": {
       "shape": [1, 50, 50, 3],

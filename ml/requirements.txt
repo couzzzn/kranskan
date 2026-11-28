@@ -1,5 +1,6 @@
 # Runtime + tests for the reference pipeline (signrec)
 ai-edge-litert>=1.2
+onnxruntime>=1.18
 numpy>=1.26
 opencv-python>=4.9
 pytest>=8
