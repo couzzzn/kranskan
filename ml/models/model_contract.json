@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "detector": {
     "file": "sign_detector.tflite",
     "architecture": "yolov8n",
@@ -15,6 +15,7 @@
     },
     "output": {
       "shape": [1, 5, 8400],
+      "dtype": "float32",
       "format": "yolov8",
       "rows": ["cx", "cy", "w", "h", "score"],
       "coordinates": "normalized 0..1 relative to the 640x640 letterboxed input"
@@ -36,7 +37,15 @@
     },
     "output": {
       "shape": [1, 15],
+      "dtype": "float32",
       "activation": "softmax"
-    }
+    },
+    "int8": {
+      "input": { "dtype": "int8", "scale": 0.003921568859368563, "zero_point": -128 },
+      "output": { "dtype": "int8", "scale": 0.00390625, "zero_point": -128 }
+    },
+    "score_threshold": 0,
+    "top_k": 1,
+    "max_crops": 3
   }
 }

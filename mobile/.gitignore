@@ -1,0 +1,9 @@
+/node_modules/
+/.expo/
+/android/
+/ios/
+/modules/*/android/build/
+/dist/
+/assets/models/*
+!/assets/models/.gitkeep
+/src/ml/generatedModels.ts

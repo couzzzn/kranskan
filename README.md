@@ -32,7 +32,7 @@ kranskan/
 │   └── requirements-train.txt       # Training extras
 ├── docs/
 │   └── frontend-notes.md            # How to integrate the models in the app
-└── mobile/                          # (to be created by the frontend team)
+└── mobile/                          # Expo / React Native scanner, settings and benchmarks
 ```
 
 ## Backend quick start (Windows, Python 3.12)
@@ -66,5 +66,5 @@ After exporting new models, copy them into `ml/models/`, update `labels.txt` and
 - [x] Reference pipeline + tests working with the bundled models.
 - [ ] Collect/label a Polish road sign dataset (current 15 classes are placeholders).
 - [ ] Retrain detector (YOLOv10 per project doc) and classifier; export TFLite.
-- [ ] Mobile app (see `docs/frontend-notes.md`).
+- [x] Mobile app implementation. See [mobile setup and verification](mobile/README.md).
 - [ ] On-device benchmarks: FPS, inference time, RAM, battery, temperature.

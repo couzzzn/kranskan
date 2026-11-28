@@ -1,0 +1,306 @@
+diff --git a/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.cpp b/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.cpp
+--- a/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.cpp
++++ b/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.cpp
+@@ -12,8 +12,12 @@
+ #include "jsi/Promise.h"
+ #include "jsi/TypedArray.h"
+ #include <chrono>
++#include <condition_variable>
++#include <cstdlib>
+ #include <future>
+ #include <iostream>
++#include <mutex>
++#include <queue>
+ #include <string>
+ #include <thread>
+ 
+@@ -32,6 +36,53 @@
+ using namespace facebook;
+ using namespace mrousavy;
+ 
++// Android's GPU delegate keeps graphics state on the thread that prepared the graph.
++class TFLiteDelegateThread {
++public:
++  TFLiteDelegateThread() : _thread([this] { loop(); }) {}
++
++  ~TFLiteDelegateThread() {
++    {
++      std::lock_guard<std::mutex> lock(_mutex);
++      _closing = true;
++    }
++    _ready.notify_one();
++    _thread.join();
++  }
++
++  void run(std::function<void()> operation) {
++    std::packaged_task<void()> task(std::move(operation));
++    auto result = task.get_future();
++    {
++      std::lock_guard<std::mutex> lock(_mutex);
++      _tasks.push(std::move(task));
++    }
++    _ready.notify_one();
++    result.get();
++  }
++
++private:
++  void loop() {
++    for (;;) {
++      std::packaged_task<void()> task;
++      {
++        std::unique_lock<std::mutex> lock(_mutex);
++        _ready.wait(lock, [this] { return _closing || !_tasks.empty(); });
++        if (_tasks.empty()) return;
++        task = std::move(_tasks.front());
++        _tasks.pop();
++      }
++      task();
++    }
++  }
++
++  std::mutex _mutex;
++  std::condition_variable _ready;
++  std::queue<std::packaged_task<void()>> _tasks;
++  bool _closing = false;
++  std::thread _thread;
++};
++
+ void log(std::string string...) {
+   // TODO: Figure out how to log to console
+ }
+@@ -72,82 +123,78 @@
+           // Launch async thread
+           std::async(std::launch::async, [=, &runtime]() {
+             try {
+-              // Fetch model from URL (JS bundle)
+               Buffer buffer = fetchURL(modelPath);
++              std::unique_ptr<void, decltype(&std::free)> modelBytes(buffer.data, std::free);
++              auto worker = delegateType == Delegate::AndroidGPU
++                                ? std::make_shared<TFLiteDelegateThread>()
++                                : nullptr;
++              std::shared_ptr<TensorflowPlugin> plugin;
++              const auto initialize = [&] {
++                std::unique_ptr<TfLiteModel, decltype(&TfLiteModelDelete)> model(
++                    TfLiteModelCreate(buffer.data, buffer.size), TfLiteModelDelete);
++                if (!model) {
++                  throw std::runtime_error("Failed to load model from " + modelPath);
++                }
+ 
+-              // Load Model into Tensorflow
+-              auto model = TfLiteModelCreate(buffer.data, buffer.size);
+-              if (model == nullptr) {
+-                callInvoker->invokeAsync(
+-                    [=]() { promise->reject("Failed to load model from \"" + modelPath + "\"!"); });
+-                return;
+-              }
+-
+-              // Create TensorFlow Interpreter
+-              auto options = TfLiteInterpreterOptionsCreate();
+-
+-              switch (delegateType) {
+-                case Delegate::CoreML: {
++                std::unique_ptr<TfLiteInterpreterOptions, decltype(&TfLiteInterpreterOptionsDelete)>
++                    options(TfLiteInterpreterOptionsCreate(), TfLiteInterpreterOptionsDelete);
++                std::unique_ptr<TfLiteDelegate, std::function<void(TfLiteDelegate*)>> accelerator(
++                    nullptr, [](TfLiteDelegate*) {});
++
++                switch (delegateType) {
++                  case Delegate::Default:
++                    TfLiteInterpreterOptionsSetNumThreads(options.get(), 2);
++                    break;
++                  case Delegate::CoreML:
+ #if FAST_TFLITE_ENABLE_CORE_ML
+-                  TfLiteCoreMlDelegateOptions delegateOptions;
+-                  auto delegate = TfLiteCoreMlDelegateCreate(&delegateOptions);
+-                  TfLiteInterpreterOptionsAddDelegate(options, delegate);
+-                  break;
++                    accelerator.get_deleter() = TfLiteCoreMlDelegateDelete;
++                    accelerator.reset(TfLiteCoreMlDelegateCreate(nullptr));
++                    break;
+ #else
+-                      callInvoker->invokeAsync([=]() {
+-                        promise->reject("CoreML Delegate is not enabled! Set $EnableCoreMLDelegate to true in Podfile and rebuild.");
+-                      });
+-                      return;
++                    throw std::runtime_error("Core ML delegate is unavailable");
+ #endif
+-                }
+-                case Delegate::Metal: {
+-                  callInvoker->invokeAsync(
+-                      [=]() { promise->reject("Metal Delegate is not supported!"); });
+-                  return;
+-                }
++                  case Delegate::Metal:
++                    throw std::runtime_error("Metal delegate is unavailable");
+ #ifdef ANDROID
+-                case Delegate::NnApi: {
+-                  TfLiteNnapiDelegateOptions delegateOptions = TfLiteNnapiDelegateOptionsDefault();
+-                  auto delegate = TfLiteNnapiDelegateCreate(&delegateOptions);
+-                  TfLiteInterpreterOptionsAddDelegate(options, delegate);
+-                  break;
+-                }
+-                case Delegate::AndroidGPU: {
+-                  TfLiteGpuDelegateOptionsV2 delegateOptions = TfLiteGpuDelegateOptionsV2Default();
+-                  auto delegate = TfLiteGpuDelegateV2Create(&delegateOptions);
+-                  TfLiteInterpreterOptionsAddDelegate(options, delegate);
+-                  break;
+-                }
++                  case Delegate::NnApi: {
++                    auto settings = TfLiteNnapiDelegateOptionsDefault();
++                    accelerator.get_deleter() = TfLiteNnapiDelegateDelete;
++                    accelerator.reset(TfLiteNnapiDelegateCreate(&settings));
++                    break;
++                  }
++                  case Delegate::AndroidGPU: {
++                    auto settings = TfLiteGpuDelegateOptionsV2Default();
++                    accelerator.get_deleter() = TfLiteGpuDelegateV2Delete;
++                    accelerator.reset(TfLiteGpuDelegateV2Create(&settings));
++                    break;
++                  }
+ #else
+-                    case Delegate::NnApi: {
+-                      callInvoker->invokeAsync([=]() { 
+-                        promise->reject("Nnapi Delegate is only supported on Android!"); 
+-                      });
+-                    }
+-                    case Delegate::AndroidGPU: {
+-                      callInvoker->invokeAsync([=]() { 
+-                        promise->reject("Android-Gpu Delegate is not supported on Android!"); 
+-                      });
+-                    }
++                  case Delegate::NnApi:
++                  case Delegate::AndroidGPU:
++                    throw std::runtime_error("Requested delegate is only available on Android");
+ #endif
+-                default: {
+-                  // use default CPU delegate.
+                 }
+-              }
+ 
+-              auto interpreter = TfLiteInterpreterCreate(model, options);
++                if (delegateType != Delegate::Default) {
++                  if (!accelerator) throw std::runtime_error("Requested delegate is unavailable");
++                  TfLiteInterpreterOptionsAddDelegate(options.get(), accelerator.get());
++                }
++
++                std::unique_ptr<TfLiteInterpreter, decltype(&TfLiteInterpreterDelete)> interpreter(
++                    TfLiteInterpreterCreate(model.get(), options.get()), TfLiteInterpreterDelete);
++                if (!interpreter) {
++                  throw std::runtime_error("Failed to create TFLite interpreter from " + modelPath);
++                }
+ 
+-              if (interpreter == nullptr) {
+-                callInvoker->invokeAsync([=]() {
+-                  promise->reject("Failed to create TFLite interpreter from model \"" + modelPath +
+-                                  "\"!");
+-                });
+-                return;
+-              }
+-
+-              // Initialize Model and allocate memory buffers
+-              auto plugin = std::make_shared<TensorflowPlugin>(interpreter, buffer, delegateType,
+-                                                               callInvoker);
++                plugin = std::make_shared<TensorflowPlugin>(
++                    interpreter.get(), buffer, delegateType, callInvoker, worker, accelerator.get(),
++                    accelerator.get_deleter());
++                interpreter.release();
++                accelerator.release();
++                modelBytes.release();
++              };
++              if (worker) worker->run(initialize);
++              else initialize();
+ 
+               callInvoker->invokeAsync([=, &runtime]() {
+                 auto result = jsi::Object::createFromHostObject(runtime, plugin);
+@@ -195,8 +242,13 @@
+ }
+ 
+ TensorflowPlugin::TensorflowPlugin(TfLiteInterpreter* interpreter, Buffer model, Delegate delegate,
+-                                   std::shared_ptr<react::CallInvoker> callInvoker)
+-    : _interpreter(interpreter), _delegate(delegate), _model(model), _callInvoker(callInvoker) {
++                                   std::shared_ptr<react::CallInvoker> callInvoker,
++                                   std::shared_ptr<TFLiteDelegateThread> worker,
++                                   TfLiteDelegate* accelerator,
++                                   std::function<void(TfLiteDelegate*)> releaseDelegate)
++    : _interpreter(interpreter), _delegate(delegate), _model(model), _callInvoker(callInvoker),
++      _worker(std::move(worker)), _accelerator(accelerator),
++      _releaseDelegate(std::move(releaseDelegate)) {
+   // Allocate memory for the model's input/output `TFLTensor`s.
+   TfLiteStatus status = TfLiteInterpreterAllocateTensors(_interpreter);
+   if (status != kTfLiteOk) {
+@@ -210,15 +262,13 @@
+ }
+ 
+ TensorflowPlugin::~TensorflowPlugin() {
+-  if (_model.data != nullptr) {
+-    free(_model.data);
+-    _model.data = nullptr;
+-    _model.size = 0;
+-  }
+-  if (_interpreter != nullptr) {
++  const auto release = [this] {
+     TfLiteInterpreterDelete(_interpreter);
+-    _interpreter = nullptr;
+-  }
++    if (_accelerator) _releaseDelegate(_accelerator);
++    std::free(_model.data);
++  };
++  if (_worker) _worker->run(release);
++  else release();
+ }
+ 
+ std::shared_ptr<TypedArrayBase>
+@@ -282,7 +332,10 @@
+ 
+ void TensorflowPlugin::run() {
+   // Run Model
+-  TfLiteStatus status = TfLiteInterpreterInvoke(_interpreter);
++  TfLiteStatus status = kTfLiteError;
++  const auto invoke = [&] { status = TfLiteInterpreterInvoke(_interpreter); };
++  if (_worker) _worker->run(invoke);
++  else invoke();
+   if (status != kTfLiteOk) {
+     [[unlikely]];
+     throw std::runtime_error("TFLite: Failed to run TFLite Model! Status: " +
+diff --git a/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.h b/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.h
+--- a/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.h
++++ b/node_modules/react-native-fast-tflite/cpp/TensorflowPlugin.h
+@@ -10,6 +10,7 @@
+ 
+ #include "jsi/TypedArray.h"
+ #include <jsi/jsi.h>
++#include <functional>
+ #include <memory>
+ #include <string>
+ #include <unordered_map>
+@@ -31,6 +32,8 @@
+ };
+ typedef std::function<Buffer(std::string)> FetchURLFunc;
+ 
++class TFLiteDelegateThread;
++
+ class TensorflowPlugin : public jsi::HostObject {
+ public:
+   // TFL Delegate Type
+@@ -38,7 +41,10 @@
+ 
+ public:
+   explicit TensorflowPlugin(TfLiteInterpreter* interpreter, Buffer model, Delegate delegate,
+-                            std::shared_ptr<react::CallInvoker> callInvoker);
++                            std::shared_ptr<react::CallInvoker> callInvoker,
++                            std::shared_ptr<TFLiteDelegateThread> worker,
++                            TfLiteDelegate* accelerator,
++                            std::function<void(TfLiteDelegate*)> releaseDelegate);
+   ~TensorflowPlugin();
+ 
+   jsi::Value get(jsi::Runtime& runtime, const jsi::PropNameID& name) override;
+@@ -61,6 +67,9 @@
+   Delegate _delegate = Delegate::Default;
+   Buffer _model;
+   std::shared_ptr<react::CallInvoker> _callInvoker;
++  std::shared_ptr<TFLiteDelegateThread> _worker;
++  TfLiteDelegate* _accelerator;
++  std::function<void(TfLiteDelegate*)> _releaseDelegate;
+ 
+   std::unordered_map<std::string, std::shared_ptr<TypedArrayBase>> _outputBuffers;
+ };
