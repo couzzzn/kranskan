@@ -9,6 +9,7 @@ import {
 } from './letterbox';
 import { cropTensor, letterboxTensor, type RgbImage } from './pixels';
 import { trackingSteps, type TrackerState, type TrackedSign } from './tracker';
+import { compareSigns } from './signs';
 import { postprocess } from './yoloDecode';
 
 export type ModelVariant = 'float' | 'int8';
@@ -130,7 +131,7 @@ export async function runPipeline(
   const candidates = boxes.slice(0, options.maxCrops);
   let tracked: { state: TrackerState | null; signs: TrackedSign[] };
   if (tracker) {
-    const steps = trackingSteps(tracker, candidates, startedAt, options.topK);
+    const steps = trackingSteps(tracker, boxes, startedAt, options.topK, options.maxCrops);
     let step = steps.next();
     while (!step.done) step = steps.next(await classify(step.value));
     tracked = step.value;
@@ -144,7 +145,7 @@ export async function runPipeline(
 
   return {
     detections: boxes.length,
-    signs: tracked.signs,
+    signs: tracked.signs.sort(compareSigns),
     tracker: tracked.state,
     times: {
       resizeMs: resized - startedAt,

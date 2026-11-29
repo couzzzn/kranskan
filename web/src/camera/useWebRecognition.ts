@@ -4,7 +4,8 @@ import type { ModelAssets } from '../ml/models';
 import { adaptFrameRate } from './frameRate';
 import { RecognitionClient } from './recognitionClient';
 import type { WorkerResult } from './workerProtocol';
-import { useStore, type Settings } from '../store/app';
+import { useStore } from '../store/app';
+import { createSignSpeaker } from './speech';
 
 export interface RecognitionFrame extends WorkerResult {
   capturedAt: number;
@@ -16,23 +17,6 @@ export type Facing = 'environment' | 'user';
 
 function wake() {
   return navigator.wakeLock?.request('screen').catch(() => undefined);
-}
-
-function announce(labels: string[], language: Settings['language']) {
-  const synthesis = window.speechSynthesis;
-  if (!synthesis || !labels.length) return;
-  const lang = language === 'system' ? navigator.language : language;
-  const voice = synthesis
-    .getVoices()
-    .find(
-      (item) =>
-        item.localService && item.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()),
-    );
-  if (!voice) return;
-  const utterance = new SpeechSynthesisUtterance(labels.join(', '));
-  utterance.voice = voice;
-  utterance.lang = voice.lang;
-  synthesis.speak(utterance);
 }
 
 export function useWebRecognition(
@@ -51,6 +35,12 @@ export function useWebRecognition(
   const [mirrored, setMirrored] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torch, setTorch] = useState(false);
+  const [speaker] = useState(() => createSignSpeaker());
+  const speech = useStore((state) => state.settings?.speech ?? false);
+  useEffect(() => {
+    if (!speech) speaker.cancel();
+    return () => speaker.cancel();
+  }, [speech, speaker]);
   const variant = useStore((state) => state.settings?.variant ?? 'float');
   const preferred = useStore((state) => state.settings?.provider ?? 'webgpu');
 
@@ -67,6 +57,7 @@ export function useWebRecognition(
       setVisible(!document.hidden);
       if (document.hidden) {
         if (stream.current) setIssue('cameraInterrupted');
+        speaker.cancel();
         finishBenchmark('interrupted');
       }
     };
@@ -80,7 +71,7 @@ export function useWebRecognition(
       document.removeEventListener('visibilitychange', changed);
       window.removeEventListener('pageshow', restored);
     };
-  }, []);
+  }, [speaker]);
 
   useEffect(() => {
     resetTracker.current = true;
@@ -151,13 +142,10 @@ export function useWebRecognition(
           capturedAt: Date.now(),
         };
         setFrame(output);
-        const fresh = useStore.getState().record(output);
+        useStore.getState().record(output);
         if (live) captureBenchmark(output, result.provider);
-        if (settings.speech)
-          announce(
-            fresh.map(({ label }) => label),
-            settings.language,
-          );
+        if (useStore.getState().settings?.speech)
+          speaker.announce(output.signs.map((sign) => sign.classes[0].label));
       } catch {
         if (pending && engine.current === pending) {
           engine.current = null;
@@ -173,7 +161,7 @@ export function useWebRecognition(
         if (revision === generation.current) setLoading(false);
       }
     },
-    [assets],
+    [assets, speaker],
   );
 
   useEffect(() => {
@@ -237,6 +225,7 @@ export function useWebRecognition(
           setActive(false);
           setFrame(null);
           setIssue('cameraInterrupted');
+          speaker.cancel();
           finishBenchmark('interrupted');
           retry = setTimeout(() => setRestart((value) => value + 1), 500);
         };
@@ -301,9 +290,9 @@ export function useWebRecognition(
       setActive(false);
       setTorchSupported(false);
       setTorch(false);
-      if (useStore.getState().settings?.speech) window.speechSynthesis?.cancel();
+      speaker.cancel();
     };
-  }, [enabled, visible, video, facing, assets, analyze, restart]);
+  }, [enabled, visible, video, facing, assets, analyze, restart, speaker]);
 
   async function toggleTorch() {
     const track = stream.current?.getVideoTracks()[0];

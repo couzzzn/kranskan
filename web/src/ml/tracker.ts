@@ -1,6 +1,7 @@
 import type { Classification } from './classifier';
 import type { Detection } from './letterbox';
 import { iou } from './nms';
+import { signGroup } from './signs';
 
 interface Track {
   id: number;
@@ -61,12 +62,29 @@ export function* trackingSteps(
   boxes: Detection[],
   now: number,
   topK: number,
+  maxSigns = boxes.length,
 ): Generator<Detection, { state: TrackerState; signs: TrackedSign[] }, Classification[]> {
   const available = previous.tracks.filter((track) => now - track.seenAt < expirationMs);
   const tracks: Track[] = [];
   const signs: TrackedSign[] = [];
   let nextId = previous.nextId;
-  for (const box of boxes) {
+  // Discover new boxes first; their group is unknowable before classification.
+  const candidates = boxes
+    .map((box) => {
+      let matched: Track | undefined;
+      let overlap = matchIou;
+      for (const track of available) {
+        const similarity = iou(box, track.box);
+        if (similarity >= overlap) {
+          matched = track;
+          overlap = similarity;
+        }
+      }
+      return { box, group: matched ? signGroup(smooth(matched.votes, topK)[0]?.label) : 0 };
+    })
+    .sort((a, b) => a.group - b.group || b.box.score - a.box.score)
+    .slice(0, maxSigns);
+  for (const { box } of candidates) {
     let best = -1;
     let overlap = matchIou;
     for (let i = 0; i < available.length; i++) {
