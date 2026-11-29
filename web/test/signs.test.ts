@@ -13,6 +13,17 @@ const box = (index: number) => ({
   score: 1 - index * 0.02,
 });
 const classification = (label: string) => [{ classId: labels.indexOf(label), label, score: 0.9 }];
+const named = (code: string) => {
+  const label = labels.find((item) => item.startsWith(code + ' '));
+  if (!label) throw new Error(`No model label for ${code}`);
+  return label;
+};
+const STOP = named('B-20');
+const MAIN_ROAD = named('D-1');
+const NO_ENTRY = named('B-2');
+const KEEP_RIGHT = named('C-9');
+const CURVE_LEFT = named('A-2');
+const LIMIT = (kmh: number) => named(`B-33-${kmh}`);
 
 class Utterance {
   lang = '';
@@ -40,34 +51,34 @@ afterEach(() => {
 
 test('every model label has a group; result order is priority, prohibitory, mandatory, warning', () => {
   expect(labels.every((label) => signGroup(label) >= 1 && signGroup(label) <= 8)).toBe(true);
-  const signs: TrackedSign[] = ['Curve Left', 'Keep Right', 'Limit 50', 'Stop'].map((label, i) => ({
+  const signs: TrackedSign[] = [CURVE_LEFT, KEEP_RIGHT, LIMIT(50), STOP].map((label, i) => ({
     id: i,
     confirmed: true,
     box: box(i),
     classes: classification(label),
   }));
   expect(signs.sort(compareSigns).map((sign) => sign.classes[0].label)).toEqual([
-    'Stop',
-    'Limit 50',
-    'Keep Right',
-    'Curve Left',
+    STOP,
+    LIMIT(50),
+    KEEP_RIGHT,
+    CURVE_LEFT,
   ]);
   expect(signGroup('Unsupported sign')).toBe(9);
-  expect(spokenSign('Main Road')).toBe('main road sign');
-  expect(spokenSign('No Entry')).toBeUndefined();
+  expect(spokenSign(MAIN_ROAD)).toBe('main road sign');
+  expect(spokenSign(NO_ENTRY)).toBeUndefined();
 });
 
 test('tracking keeps the detector candidate order instead of rescheduling by group', () => {
   const boxes = Array.from({ length: 10 }, (_, i) => box(i));
   const previous = trackDetections({ nextId: 1, tracks: [] }, boxes, 0, 1, (value) =>
-    classification(value === boxes[9] ? 'Stop' : 'Curve Left'),
+    classification(value === boxes[9] ? STOP : CURVE_LEFT),
   );
   const steps = trackingSteps(previous.state, boxes.slice(0, 3), 400, 1);
   const processed = [];
   let step = steps.next();
   while (!step.done) {
     processed.push(step.value);
-    step = steps.next(classification('Curve Left'));
+    step = steps.next(classification(CURVE_LEFT));
   }
   expect(processed).toEqual(boxes.slice(0, 3));
   expect(step.value.signs).toHaveLength(3);
@@ -86,7 +97,11 @@ test('ten detector boxes respect the three-crop default and results follow group
   }
   const run = vi.fn(() => {
     const output = new Float32Array(labels.length);
-    output[[6, 10, 4][run.mock.calls.length - 1]] = 1;
+    output[
+      [CURVE_LEFT, KEEP_RIGHT, STOP].map((label) => labels.indexOf(label))[
+        run.mock.calls.length - 1
+      ]
+    ] = 1;
     return output;
   });
   const result = await runPipeline(
@@ -101,24 +116,20 @@ test('ten detector boxes respect the three-crop default and results follow group
   );
   expect(result.detections).toBe(10);
   expect(run).toHaveBeenCalledTimes(3);
-  expect(result.signs.map((sign) => sign.classes[0].label)).toEqual([
-    'Stop',
-    'Keep Right',
-    'Curve Left',
-  ]);
+  expect(result.signs.map((sign) => sign.classes[0].label)).toEqual([STOP, KEEP_RIGHT, CURVE_LEFT]);
 });
 
 test('English announcements run one at a time, filter other groups and deduplicate frames', () => {
   const { speaker, synthesis, utterance } = speech();
-  speaker.announce(['Limit 50', 'No Entry', 'Stop', 'Limit 50', 'Curve Left']);
+  speaker.announce([LIMIT(50), NO_ENTRY, STOP, LIMIT(50), CURVE_LEFT]);
   expect(synthesis.speak).toHaveBeenCalledTimes(1);
   expect(utterance(0)).toMatchObject({ text: 'stop sign', lang: 'en-US' });
-  speaker.announce(['Limit 50', 'Stop']);
+  speaker.announce([LIMIT(50), STOP]);
   utterance(0).onend?.();
   expect(synthesis.speak).toHaveBeenCalledTimes(2);
   expect(utterance(1).text).toBe('50 kilometers per hour');
   utterance(1).onend?.();
-  speaker.announce(['Stop', 'Limit 50']);
+  speaker.announce([STOP, LIMIT(50)]);
   expect(synthesis.speak).toHaveBeenCalledTimes(2);
 });
 
@@ -129,7 +140,7 @@ test('announcements use an English voice independently of UI locale and advance 
     { lang: 'pl-PL', localService: true } as SpeechSynthesisVoice,
     english,
   ]);
-  speaker.announce(['Limit 30', 'Main Road']);
+  speaker.announce([LIMIT(30), MAIN_ROAD]);
   expect(utterance(0)).toMatchObject({ text: 'main road sign', lang: 'en-GB', voice: english });
   utterance(0).onerror?.();
   expect(utterance(1).text).toBe('30 kilometers per hour');
@@ -138,13 +149,13 @@ test('announcements use an English voice independently of UI locale and advance 
 test('waiting announcements follow the current scene and cancel prevents late callbacks from speaking', () => {
   vi.useFakeTimers();
   const { speaker, synthesis, utterance } = speech();
-  speaker.announce(['Stop', 'Limit 50']);
-  speaker.announce(['Stop', 'Limit 80']);
+  speaker.announce([STOP, LIMIT(50)]);
+  speaker.announce([STOP, LIMIT(80)]);
   utterance(0).onend?.();
   expect(utterance(1).text).toBe('80 kilometers per hour');
   utterance(1).onend?.();
   vi.advanceTimersByTime(5000);
-  speaker.announce(['Stop', 'Limit 60']);
+  speaker.announce([STOP, LIMIT(60)]);
   expect(synthesis.speak).toHaveBeenCalledTimes(3);
   speaker.cancel();
   utterance(2).onend?.();
@@ -159,7 +170,7 @@ test.each([1, 5])(
     spec.detector.output.shape = [1, 5, 1];
     const raw = new Float32Array([0.5, 0.5, 0.25, 0.25, 0.9]);
     const output = new Float32Array(labels.length);
-    output[4] = 0.95;
+    output[labels.indexOf(STOP)] = 0.95;
     const frame = { width: 1, height: 1, pixels: new Uint8Array(3) };
     const options = { ...pipelineDefaults(spec), targetFps };
     const classifier = { variant: 'float' as const, run: () => output };
@@ -187,7 +198,7 @@ test.each([1, 5])(
     expect(second.signs[0]).toMatchObject({
       id: first.signs[0].id,
       confirmed: true,
-      classes: [{ label: 'Stop' }],
+      classes: [{ label: STOP }],
     });
   },
 );
@@ -198,7 +209,7 @@ test('uncertain detections remain visible as Unknown and known votes cannot hide
   const frame = { width: 1, height: 1, pixels: new Uint8Array(3) };
   const raw = new Float32Array([0.5, 0.5, 0.25, 0.25, 0.9]);
   const output = new Float32Array(labels.length);
-  output[4] = 0.99;
+  output[labels.indexOf(STOP)] = 0.99;
   const options = pipelineDefaults(spec);
   const classifier = { variant: 'float' as const, run: () => output };
   const first = await runPipeline(
@@ -212,7 +223,7 @@ test('uncertain detections remain visible as Unknown and known votes cannot hide
     () => 0,
   );
   output.fill(0.01);
-  output[5] = 0.49;
+  output[labels.indexOf(NO_ENTRY)] = 0.49;
   const unknown = await runPipeline(
     frame,
     spec,
@@ -228,7 +239,7 @@ test('uncertain detections remain visible as Unknown and known votes cannot hide
     classes: [{ classId: -1, label: 'Unknown' }],
   });
   output.fill(0.01);
-  output[4] = 0.99;
+  output[labels.indexOf(STOP)] = 0.99;
   const known = await runPipeline(
     frame,
     spec,
@@ -239,7 +250,7 @@ test('uncertain detections remain visible as Unknown and known votes cannot hide
     unknown.tracker,
     () => 800,
   );
-  expect(known.signs[0].classes[0].label).toBe('Stop');
+  expect(known.signs[0].classes[0].label).toBe(STOP);
 });
 
 test('voice activation speaks synchronously, resumes Safari and then drains sign announcements', () => {
@@ -247,7 +258,7 @@ test('voice activation speaks synchronously, resumes Safari and then drains sign
   speaker.activate();
   expect(synthesis.resume).toHaveBeenCalledOnce();
   expect(utterance(0)).toMatchObject({ text: 'Voice enabled', lang: 'en-US' });
-  speaker.announce(['Stop', 'Limit 50']);
+  speaker.announce([STOP, LIMIT(50)]);
   expect(synthesis.speak).toHaveBeenCalledTimes(1);
   utterance(0).onend?.();
   expect(utterance(1).text).toBe('stop sign');
@@ -257,9 +268,9 @@ test('voice activation speaks synchronously, resumes Safari and then drains sign
 
 test('activating again releases a silently blocked utterance', () => {
   const { speaker, utterance, synthesis } = speech();
-  speaker.announce(['Stop']);
+  speaker.announce([STOP]);
   speaker.activate();
-  speaker.announce(['Limit 30']);
+  speaker.announce([LIMIT(30)]);
   utterance(0).onend?.();
   expect(synthesis.speak).toHaveBeenCalledTimes(2);
   utterance(1).onend?.();

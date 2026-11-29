@@ -40,7 +40,8 @@ export function sampleFrame() {
   };
 }
 
-export function expectParity(result: PipelineResult) {
+// INT8 quantization shifts classifier scores by a few hundredths versus the float reference.
+export function expectParity(result: PipelineResult, classScoreTolerance = 0.02) {
   const expected: {
     signs: {
       label: string;
@@ -61,6 +62,6 @@ export function expectParity(result: PipelineResult) {
       expect(Math.abs(coord - gold.box[i])).toBeLessThanOrEqual(0.01);
     });
     expect(Math.abs(box.score - gold.detection_score)).toBeLessThanOrEqual(0.02);
-    expect(Math.abs(classes[0].score - gold.class_score)).toBeLessThanOrEqual(0.02);
+    expect(Math.abs(classes[0].score - gold.class_score)).toBeLessThanOrEqual(classScoreTolerance);
   });
 }
