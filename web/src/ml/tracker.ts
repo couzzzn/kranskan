@@ -1,7 +1,6 @@
 import type { Classification } from './classifier';
 import type { Detection } from './letterbox';
 import { iou } from './nms';
-import { signGroup } from './signs';
 
 interface Track {
   id: number;
@@ -32,9 +31,12 @@ const voteWindow = 3;
 
 function smooth(votes: Classification[][], topK: number): Classification[] {
   'worklet';
+  const latest = votes.at(-1) ?? [];
+  if (latest[0]?.classId === -1) return latest;
   const totals: Record<number, { count: number; classification: Classification }> = {};
   for (const vote of votes) {
     for (const candidate of vote) {
+      if (candidate.classId < 0) continue;
       const total = totals[candidate.classId] ?? {
         count: 0,
         classification: { ...candidate, score: 0 },
@@ -62,29 +64,13 @@ export function* trackingSteps(
   boxes: Detection[],
   now: number,
   topK: number,
-  maxSigns = boxes.length,
+  maxAgeMs = expirationMs,
 ): Generator<Detection, { state: TrackerState; signs: TrackedSign[] }, Classification[]> {
-  const available = previous.tracks.filter((track) => now - track.seenAt < expirationMs);
+  const available = previous.tracks.filter((track) => now - track.seenAt < maxAgeMs);
   const tracks: Track[] = [];
   const signs: TrackedSign[] = [];
   let nextId = previous.nextId;
-  // Discover new boxes first; their group is unknowable before classification.
-  const candidates = boxes
-    .map((box) => {
-      let matched: Track | undefined;
-      let overlap = matchIou;
-      for (const track of available) {
-        const similarity = iou(box, track.box);
-        if (similarity >= overlap) {
-          matched = track;
-          overlap = similarity;
-        }
-      }
-      return { box, group: matched ? signGroup(smooth(matched.votes, topK)[0]?.label) : 0 };
-    })
-    .sort((a, b) => a.group - b.group || b.box.score - a.box.score)
-    .slice(0, maxSigns);
-  for (const { box } of candidates) {
+  for (const box of boxes) {
     let best = -1;
     let overlap = matchIou;
     for (let i = 0; i < available.length; i++) {

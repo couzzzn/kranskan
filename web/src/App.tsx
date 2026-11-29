@@ -63,7 +63,9 @@ function SignRow({ sign, detail }: { sign: HistoryItem; detail: string }) {
           </span>
         )}
       </div>
-      <strong className="confidence">{Math.round(sign.score * 100)}%</strong>
+      <strong className="confidence">
+        {sign.classId < 0 ? '—' : `${Math.round(sign.score * 100)}%`}
+      </strong>
     </div>
   );
 }
@@ -298,17 +300,16 @@ export function App() {
                       : t.ready}
               </span>
             </div>
-            <div
-              className="viewfinder"
-              style={{ aspectRatio: still ? undefined : scan.aspectRatio }}
-            >
+            <div className={!still && scan.active ? 'viewfinder live' : 'viewfinder'}>
               <video
+                key={scan.cameraKey}
                 ref={video}
                 muted
                 playsInline
                 autoPlay
                 className={scan.mirrored ? 'feed live-feed mirror' : 'feed live-feed'}
-                hidden={still || !scan.active}
+                hidden={still}
+                style={{ visibility: scan.active ? 'visible' : 'hidden' }}
                 aria-label={t.camera}
               />
               {still && (
@@ -337,7 +338,12 @@ export function App() {
                 <span className={scan.active ? 'live-dot' : 'still-dot'} />
                 {t[source]}
               </div>
-              <SignOverlay frame={frame} mirrored={!still && scan.mirrored} fit="contain" />
+              <SignOverlay
+                key={still ? 'overlay:still' : `overlay:${scan.cameraKey}`}
+                frame={frame}
+                mirrored={!still && scan.mirrored}
+                fit="contain"
+              />
               {settings?.debug && frame && (
                 <span className="live-timing">
                   {providerName[frame.provider]} · {settings.targetFps} FPS

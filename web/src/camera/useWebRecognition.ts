@@ -26,7 +26,6 @@ export function useWebRecognition(
   facing: Facing,
 ) {
   const [restart, setRestart] = useState(0);
-  const [aspectRatio, setAspectRatio] = useState(16 / 9);
   const [visible, setVisible] = useState(!document.hidden);
   const [frame, setFrame] = useState<RecognitionFrame | null>(null);
   const [active, setActive] = useState(false);
@@ -175,8 +174,6 @@ export function useWebRecognition(
     let lock: WakeLockSentinel | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
 
-    const resized = () => setAspectRatio(element.videoWidth / element.videoHeight || 16 / 9);
-    element.addEventListener('resize', resized);
     const viaVideo = typeof element.requestVideoFrameCallback === 'function';
     function next() {
       if (ended || failed || !assets?.files) return;
@@ -237,7 +234,6 @@ export function useWebRecognition(
         element!.srcObject = media;
         await element!.play();
         if (ended || failed) return;
-        setAspectRatio(element!.videoWidth / element!.videoHeight || 16 / 9);
         setIssue(null);
         setLoading(false);
         setActive(true);
@@ -270,7 +266,6 @@ export function useWebRecognition(
     void open();
     return () => {
       ended = true;
-      element.removeEventListener('resize', resized);
       generation.current++;
       clearTimeout(retry);
       resetTracker.current = true;
@@ -285,7 +280,9 @@ export function useWebRecognition(
         track.stop();
       });
       stream.current = null;
+      element.pause();
       element.srcObject = null;
+      element.load();
       void lock?.release().catch(() => undefined);
       setActive(false);
       setTorchSupported(false);
@@ -308,7 +305,7 @@ export function useWebRecognition(
 
   return {
     frame,
-    aspectRatio,
+    cameraKey: `${enabled}:${facing}:${restart}`,
     active,
     loading,
     issue,

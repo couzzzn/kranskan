@@ -56,31 +56,20 @@ test('every model label has a group; result order is priority, prohibitory, mand
   expect(spokenSign('No Entry')).toBeUndefined();
 });
 
-test('known priority signs are processed before more confident lower groups within the crop budget', () => {
+test('tracking keeps the detector candidate order instead of rescheduling by group', () => {
   const boxes = Array.from({ length: 10 }, (_, i) => box(i));
   const previous = trackDetections({ nextId: 1, tracks: [] }, boxes, 0, 1, (value) =>
-    classification(value === boxes[9] ? 'Stop' : value === boxes[8] ? 'Limit 50' : 'Curve Left'),
+    classification(value === boxes[9] ? 'Stop' : 'Curve Left'),
   );
-  const steps = trackingSteps(previous.state, boxes, 400, 1, 3);
+  const steps = trackingSteps(previous.state, boxes.slice(0, 3), 400, 1);
   const processed = [];
   let step = steps.next();
   while (!step.done) {
     processed.push(step.value);
-    const i = boxes.indexOf(step.value);
-    step = steps.next(classification(i === 9 ? 'Stop' : i === 8 ? 'Limit 50' : 'Curve Left'));
+    step = steps.next(classification('Curve Left'));
   }
-  expect(processed).toEqual([boxes[9], boxes[8], boxes[0]]);
+  expect(processed).toEqual(boxes.slice(0, 3));
   expect(step.value.signs).toHaveLength(3);
-});
-
-test('new detections get classified instead of being starved by known signs', () => {
-  const first = box(0),
-    added = box(1);
-  const previous = trackDetections({ nextId: 1, tracks: [] }, [first], 0, 1, () =>
-    classification('Curve Left'),
-  );
-  const steps = trackingSteps(previous.state, [first, added], 100, 1, 1);
-  expect(steps.next().value).toEqual(added);
 });
 
 test('ten detector boxes respect the three-crop default and results follow group order', async () => {
@@ -160,4 +149,94 @@ test('waiting announcements follow the current scene and cancel prevents late ca
   utterance(2).onend?.();
   expect(synthesis.speak).toHaveBeenCalledTimes(3);
   expect(synthesis.cancel).toHaveBeenCalledOnce();
+});
+
+test.each([1, 5])(
+  'single signs still confirm at %i FPS without priority changing recognition',
+  async (targetFps) => {
+    const spec = structuredClone(contract);
+    spec.detector.output.shape = [1, 5, 1];
+    const raw = new Float32Array([0.5, 0.5, 0.25, 0.25, 0.9]);
+    const output = new Float32Array(labels.length);
+    output[4] = 0.95;
+    const frame = { width: 1, height: 1, pixels: new Uint8Array(3) };
+    const options = { ...pipelineDefaults(spec), targetFps };
+    const classifier = { variant: 'float' as const, run: () => output };
+    const first = await runPipeline(
+      frame,
+      spec,
+      labels,
+      options,
+      () => raw,
+      classifier,
+      { nextId: 1, tracks: [] },
+      () => 0,
+    );
+    const second = await runPipeline(
+      frame,
+      spec,
+      labels,
+      options,
+      () => raw,
+      classifier,
+      first.tracker,
+      () => 1000 / targetFps,
+    );
+    expect(second.signs).toHaveLength(1);
+    expect(second.signs[0]).toMatchObject({
+      id: first.signs[0].id,
+      confirmed: true,
+      classes: [{ label: 'Stop' }],
+    });
+  },
+);
+
+test('uncertain detections remain visible as Unknown and known votes cannot hide them', async () => {
+  const spec = structuredClone(contract);
+  spec.detector.output.shape = [1, 5, 1];
+  const frame = { width: 1, height: 1, pixels: new Uint8Array(3) };
+  const raw = new Float32Array([0.5, 0.5, 0.25, 0.25, 0.9]);
+  const output = new Float32Array(labels.length);
+  output[4] = 0.99;
+  const options = pipelineDefaults(spec);
+  const classifier = { variant: 'float' as const, run: () => output };
+  const first = await runPipeline(
+    frame,
+    spec,
+    labels,
+    options,
+    () => raw,
+    classifier,
+    { nextId: 1, tracks: [] },
+    () => 0,
+  );
+  output.fill(0.01);
+  output[5] = 0.49;
+  const unknown = await runPipeline(
+    frame,
+    spec,
+    labels,
+    options,
+    () => raw,
+    classifier,
+    first.tracker,
+    () => 400,
+  );
+  expect(unknown.signs[0]).toMatchObject({
+    confirmed: true,
+    classes: [{ classId: -1, label: 'Unknown' }],
+  });
+  output.fill(0.01);
+  output[4] = 0.99;
+  const known = await runPipeline(
+    frame,
+    spec,
+    labels,
+    options,
+    () => raw,
+    classifier,
+    unknown.tracker,
+    () => 800,
+  );
+  expect(known.signs[0].classes[0].label).toBe('Stop');
 });

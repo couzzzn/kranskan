@@ -20,6 +20,7 @@ export interface PipelineOptions {
   classificationThreshold: number;
   topK: number;
   maxCrops: number;
+  targetFps: number;
   variant: ModelVariant;
 }
 
@@ -42,9 +43,10 @@ export function pipelineDefaults(contract: ModelContract): PipelineOptions {
   return {
     detectionThreshold: contract.detector.score_threshold,
     nmsIou: contract.detector.nms_iou_threshold,
-    classificationThreshold: contract.classifier.score_threshold,
+    classificationThreshold: Math.max(0.6, contract.classifier.score_threshold),
     topK: contract.classifier.top_k,
     maxCrops: contract.classifier.max_crops,
+    targetFps: 12,
     variant: 'float',
   };
 }
@@ -131,7 +133,14 @@ export async function runPipeline(
   const candidates = boxes.slice(0, options.maxCrops);
   let tracked: { state: TrackerState | null; signs: TrackedSign[] };
   if (tracker) {
-    const steps = trackingSteps(tracker, boxes, startedAt, options.topK, options.maxCrops);
+    // Confirmation must survive the frame interval after FPS throttling or slow inference.
+    const steps = trackingSteps(
+      tracker,
+      candidates,
+      startedAt,
+      options.topK,
+      Math.max(650, 2000 / options.targetFps, 2 * (decoded - startedAt)),
+    );
     let step = steps.next();
     while (!step.done) step = steps.next(await classify(step.value));
     tracked = step.value;
@@ -141,11 +150,12 @@ export async function runPipeline(
       tracked.signs.push({ id, box, classes: await classify(box), confirmed: true });
     }
   }
+  if (tracked.signs.length > 1) tracked.signs.sort(compareSigns);
   const ended = now();
 
   return {
     detections: boxes.length,
-    signs: tracked.signs.sort(compareSigns),
+    signs: tracked.signs,
     tracker: tracked.state,
     times: {
       resizeMs: resized - startedAt,

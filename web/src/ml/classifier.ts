@@ -29,11 +29,15 @@ export function topClasses(
 ): Classification[] {
   'worklet';
   const classes: Classification[] = [];
+  let bestScore = 0;
   for (let classId = 0; classId < output.length; classId++) {
     const score = tensor
       ? Math.fround((output[classId] - tensor.zero_point) * tensor.scale)
       : output[classId];
-    if (score >= threshold) classes.push({ classId, label: labels[classId], score });
+    if (Number.isFinite(score)) bestScore = Math.max(bestScore, score);
+    if (Number.isFinite(score) && score >= threshold)
+      classes.push({ classId, label: labels[classId], score });
   }
+  if (!classes.length) return [{ classId: -1, label: 'Unknown', score: bestScore }];
   return classes.sort((a, b) => b.score - a.score || a.classId - b.classId).slice(0, topK);
 }

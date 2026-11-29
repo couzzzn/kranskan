@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Camera reopen regression test</title>
+  <body>
+    <div id="root"></div>
+    <pre id="result">Running…</pre>
+    <script type="module">
+      import { createElement } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { App } from '../src/App.tsx';
+      import { useStore } from '../src/store/app.ts';
+      import { assetUrl } from '../src/ml/models.ts';
+      import '../src/theme.css';
+
+      const wait = async (test) => {
+        const deadline = Date.now() + 15000;
+        while (!test()) {
+          if (Date.now() > deadline) throw new Error('Camera regression timed out');
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      };
+      const button = (text) =>
+        [...document.querySelectorAll('button')].find((button) =>
+          button.textContent.includes(text),
+        );
+      const video = () => document.querySelector('video');
+      const inspect = () => {
+        if (document.querySelectorAll('.viewfinder > video').length !== 1)
+          throw new Error('Stale video elements remain');
+        const view = document.querySelector('.viewfinder').getBoundingClientRect();
+        const feed = video().getBoundingClientRect();
+        if (Math.abs(view.width / view.height - video().videoWidth / video().videoHeight) > 0.01)
+          throw new Error('Window has wrong aspect ratio');
+        if (Math.abs(view.width - feed.width) > 1 || Math.abs(view.height - feed.height) > 1)
+          throw new Error('Video does not fill the window');
+        if (getComputedStyle(video()).objectFit !== 'contain') throw new Error('Video is cropped');
+        return { width: view.width, height: view.height };
+      };
+
+      window.smokeTest = (async () => {
+        const image = new Image();
+        image.src = assetUrl('samples/synthetic_scene.png');
+        await image.decode();
+        let latestCanvas;
+        navigator.mediaDevices.getUserMedia = async () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext('2d');
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          const stream = canvas.captureStream(5);
+          latestCanvas = canvas;
+          const timer = setInterval(() => {
+            if (stream.getVideoTracks()[0].readyState === 'ended') clearInterval(timer);
+            else context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          }, 200);
+          return stream;
+        };
+        createRoot(document.querySelector('#root')).render(createElement(App));
+        await wait(() => useStore.getState().settings);
+        useStore.getState().setSettings({ provider: 'wasm', targetFps: 1, language: 'en' });
+        const sizes = [];
+        let previous;
+        try {
+          for (let opening = 0; opening < 3; opening++) {
+            await wait(() => button('Start camera'));
+            button('Start camera').click();
+            await wait(
+              () =>
+                video() !== previous &&
+                video()?.srcObject?.active &&
+                getComputedStyle(video()).visibility === 'visible' &&
+                document.querySelector('.sign-list')?.textContent.includes('Stop'),
+            );
+            sizes.push(inspect());
+            previous = video();
+            if (opening < 2) {
+              button('Stop camera').click();
+              await wait(() => video() !== previous && !video().srcObject);
+            }
+          }
+          if (sizes.some((size) => Math.abs(size.height - sizes[0].height) > 1))
+            throw new Error('Window shrank on reopen');
+          useStore.getState().setSettings({ classificationThreshold: 1 });
+          await wait(() => document.querySelector('.sign-list')?.textContent.includes('Unknown'));
+          if (useStore.getState().history.some((item) => item.classId < 0))
+            throw new Error('Unknown entered history');
+          latestCanvas.width = 720;
+          latestCanvas.height = 1280;
+          await wait(() => video().videoHeight === 1280);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          const portrait = inspect();
+          return { sizes, portrait, recognitionAtOneFps: 'Stop', unknown: 'visible' };
+        } finally {
+          button('Stop camera')?.click();
+        }
+      })();
+      window.smokeTest.then(
+        (result) =>
+          (document.querySelector('#result').textContent = JSON.stringify(result, null, 2)),
+        (error) => (document.querySelector('#result').textContent = error.stack),
+      );
+    </script>
+  </body>
+</html>

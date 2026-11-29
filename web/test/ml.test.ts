@@ -127,3 +127,19 @@ test('validates contract metadata and model shapes/dtypes at arbitrary class cou
     ),
   ).toThrow('classifier output: expected float32');
 });
+
+test('low confidence, invalid outputs and INT8 fallback produce Unknown instead of a forced class', () => {
+  expect(topClasses(new Float32Array([0.44, 0.49]), ['Stop', 'Limit 50'], 1, 0.6)).toEqual([
+    { classId: -1, label: 'Unknown', score: Math.fround(0.49) },
+  ]);
+  expect(topClasses(new Float32Array([NaN]), ['Stop'], 1, 0.6)[0].label).toBe('Unknown');
+  expect(
+    topClasses(
+      new Int8Array([0]),
+      ['Stop'],
+      1,
+      0.6,
+      validateContract(original, labels).classifier.int8.output,
+    )[0].label,
+  ).toBe('Unknown');
+});

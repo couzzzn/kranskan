@@ -8,7 +8,6 @@ import { pipelineDefaults, type PipelineOptions } from '../ml/pipeline';
 
 export interface Settings extends PipelineOptions {
   provider: Provider;
-  targetFps: number;
   debug: boolean;
   speech: boolean;
   language: Language;
@@ -66,7 +65,7 @@ export const useStore = create<State>((set) => ({
       let history = state.history;
       for (const sign of signs) {
         const best = sign.classes[0];
-        if (!best) continue;
+        if (!best || best.classId < 0) continue;
         const item = {
           classId: best.classId,
           label: best.label,
