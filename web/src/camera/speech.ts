@@ -11,7 +11,10 @@ export function createSignSpeaker(synthesis = window.speechSynthesis) {
     const label = queue.shift();
     if (!label) return;
     const text = spokenSign(label);
-    if (!text) return;
+    if (text) start(text, label);
+  }
+
+  function start(text: string, label?: string) {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'en-US';
     const voice = synthesis
@@ -23,7 +26,7 @@ export function createSignSpeaker(synthesis = window.speechSynthesis) {
     }
     current = utterance;
     speakingLabel = label;
-    lastSpoken.set(label, Date.now());
+    if (label) lastSpoken.set(label, Date.now());
     const finished = () => {
       if (current !== utterance) return;
       current = null;
@@ -35,7 +38,22 @@ export function createSignSpeaker(synthesis = window.speechSynthesis) {
     synthesis.speak(utterance);
   }
 
+  function cancel() {
+    queue = [];
+    current = null;
+    speakingLabel = undefined;
+    lastSpoken.clear();
+    synthesis?.cancel();
+  }
+
   return {
+    // iOS requires the first speak() inside the click handler, before any await.
+    activate() {
+      if (!synthesis) return;
+      if (current || synthesis.speaking || synthesis.pending) cancel();
+      synthesis.resume();
+      start('Voice enabled');
+    },
     announce(labels: string[]) {
       const now = Date.now();
       queue = [...new Set(labels)]
@@ -48,12 +66,6 @@ export function createSignSpeaker(synthesis = window.speechSynthesis) {
         .sort((a, b) => signGroup(a) - signGroup(b));
       next();
     },
-    cancel() {
-      queue = [];
-      current = null;
-      speakingLabel = undefined;
-      lastSpoken.clear();
-      synthesis?.cancel();
-    },
+    cancel,
   };
 }

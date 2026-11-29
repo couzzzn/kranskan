@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { drawPreview } from '../src/camera/preview';
 import { adaptFrameRate } from '../src/camera/frameRate';
 import { RecognitionClient } from '../src/camera/recognitionClient';
 import {
@@ -113,4 +114,27 @@ test('canvas resize must match boxes, labels and scores; empty scenes cannot est
   candidate.signs[0].classes[0].classId = 1;
   expect(resizeMatches(reference, candidate)).toBe(false);
   expect(resizeMatches({ ...reference, signs: [] }, { ...reference, signs: [] })).toBe(false);
+});
+
+test('preview draws decoded pixels edge to edge and replaces dimensions on every camera session', () => {
+  const drawImage = vi.fn();
+  const canvas = {
+    width: 300,
+    height: 150,
+    getContext: () => ({ drawImage }),
+  } as unknown as HTMLCanvasElement;
+  const landscape = { videoWidth: 1280, videoHeight: 720, readyState: 2 } as HTMLVideoElement;
+  expect(drawPreview(landscape, canvas)).toBe(true);
+  expect([canvas.width, canvas.height]).toEqual([1280, 720]);
+  expect(drawImage).toHaveBeenLastCalledWith(landscape, 0, 0, 1280, 720);
+  const portrait = { videoWidth: 720, videoHeight: 1280, readyState: 2 } as HTMLVideoElement;
+  expect(drawPreview(portrait, canvas)).toBe(true);
+  expect([canvas.width, canvas.height]).toEqual([720, 1280]);
+  expect(drawImage).toHaveBeenLastCalledWith(portrait, 0, 0, 720, 1280);
+  expect(drawPreview({ ...portrait, readyState: 0 } as HTMLVideoElement, canvas)).toBe(false);
+  drawImage.mockImplementationOnce(() => {
+    throw new DOMException('Frame not ready', 'InvalidStateError');
+  });
+  expect(drawPreview(portrait, canvas)).toBe(false);
+  expect(drawPreview(portrait, canvas)).toBe(true);
 });

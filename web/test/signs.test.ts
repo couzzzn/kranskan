@@ -27,6 +27,7 @@ function speech() {
     getVoices: vi.fn(() => [] as SpeechSynthesisVoice[]),
     speak: vi.fn<(utterance: Utterance) => void>(),
     cancel: vi.fn(),
+    resume: vi.fn(),
   };
   const speaker = createSignSpeaker(synthesis as unknown as SpeechSynthesis);
   return { speaker, synthesis, utterance: (i: number) => synthesis.speak.mock.calls[i][0] };
@@ -239,4 +240,28 @@ test('uncertain detections remain visible as Unknown and known votes cannot hide
     () => 800,
   );
   expect(known.signs[0].classes[0].label).toBe('Stop');
+});
+
+test('voice activation speaks synchronously, resumes Safari and then drains sign announcements', () => {
+  const { speaker, synthesis, utterance } = speech();
+  speaker.activate();
+  expect(synthesis.resume).toHaveBeenCalledOnce();
+  expect(utterance(0)).toMatchObject({ text: 'Voice enabled', lang: 'en-US' });
+  speaker.announce(['Stop', 'Limit 50']);
+  expect(synthesis.speak).toHaveBeenCalledTimes(1);
+  utterance(0).onend?.();
+  expect(utterance(1).text).toBe('stop sign');
+  utterance(1).onend?.();
+  expect(utterance(2).text).toBe('50 kilometers per hour');
+});
+
+test('activating again releases a silently blocked utterance', () => {
+  const { speaker, utterance, synthesis } = speech();
+  speaker.announce(['Stop']);
+  speaker.activate();
+  speaker.announce(['Limit 30']);
+  utterance(0).onend?.();
+  expect(synthesis.speak).toHaveBeenCalledTimes(2);
+  utterance(1).onend?.();
+  expect(utterance(2).text).toBe('30 kilometers per hour');
 });

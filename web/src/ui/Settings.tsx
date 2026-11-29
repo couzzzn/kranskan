@@ -45,7 +45,15 @@ function NumberControl({
   );
 }
 
-export function Settings({ assets, settings }: { assets: ModelAssets; settings: Preferences }) {
+export function Settings({
+  assets,
+  settings,
+  setSpeech,
+}: {
+  assets: ModelAssets;
+  settings: Preferences;
+  setSpeech: (enabled: boolean) => void;
+}) {
   const { t } = useLocale();
   const change = useStore((state) => state.setSettings);
   return (
@@ -174,7 +182,7 @@ export function Settings({ assets, settings }: { assets: ModelAssets; settings: 
             <input
               type="checkbox"
               checked={settings.speech}
-              onChange={(event) => change({ speech: event.target.checked })}
+              onChange={(event) => setSpeech(event.target.checked)}
             />
           </label>
           <div className="setting-row">

@@ -6,6 +6,7 @@ import { RecognitionClient } from './recognitionClient';
 import type { WorkerResult } from './workerProtocol';
 import { useStore } from '../store/app';
 import { createSignSpeaker } from './speech';
+import { drawPreview } from './preview';
 
 export interface RecognitionFrame extends WorkerResult {
   capturedAt: number;
@@ -21,6 +22,7 @@ function wake() {
 
 export function useWebRecognition(
   video: RefObject<HTMLVideoElement | null>,
+  preview: RefObject<HTMLCanvasElement | null>,
   assets: ModelAssets | null,
   enabled: boolean,
   facing: Facing,
@@ -38,12 +40,13 @@ export function useWebRecognition(
   const speech = useStore((state) => state.settings?.speech ?? false);
   useEffect(() => {
     if (!speech) speaker.cancel();
-    return () => speaker.cancel();
   }, [speech, speaker]);
+  useEffect(() => () => speaker.cancel(), [speaker]);
   const variant = useStore((state) => state.settings?.variant ?? 'float');
   const preferred = useStore((state) => state.settings?.provider ?? 'webgpu');
 
   const stream = useRef<MediaStream | null>(null);
+  const cameraReady = useRef<Promise<void>>(Promise.resolve());
   const reading = useRef(false);
   const completed = useRef<Promise<void>>(Promise.resolve());
   const resetTracker = useRef(true);
@@ -170,18 +173,36 @@ export function useWebRecognition(
     let failed = false;
     let handle: number | undefined;
     let last = -Infinity;
+    let lastPreview = -Infinity;
+    let previewReady = false;
     slowFrames.current = 0;
     let lock: WakeLockSentinel | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
 
+    const resume = () => {
+      if (!ended && !document.hidden && stream.current?.active)
+        void element.play().catch(() => undefined);
+    };
+    element.addEventListener('pause', resume);
     const viaVideo = typeof element.requestVideoFrameCallback === 'function';
     function next() {
-      if (ended || failed || !assets?.files) return;
+      if (ended || failed) return;
       handle = viaVideo ? element!.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
     }
     function tick(now: number) {
+      if (
+        preview.current &&
+        now - lastPreview >= 1000 / 30 &&
+        drawPreview(element!, preview.current)
+      ) {
+        lastPreview = now;
+        if (!previewReady) {
+          previewReady = true;
+          setActive(true);
+        }
+      }
       const fps = useStore.getState().settings?.targetFps ?? 12;
-      if (!reading.current && now - last >= 1000 / fps) {
+      if (assets?.files && previewReady && !reading.current && now - last >= 1000 / fps) {
         last = now;
         void analyze(element!, true).catch(() => {
           failed = true;
@@ -236,14 +257,17 @@ export function useWebRecognition(
         if (ended || failed) return;
         setIssue(null);
         setLoading(false);
-        setActive(true);
+        if (preview.current && drawPreview(element!, preview.current)) {
+          previewReady = true;
+          setActive(true);
+        }
         if (assets?.files) {
           void wake()?.then((value) => {
             if (ended) void value?.release();
             else lock = value;
           });
-          next();
         }
+        next();
       } catch (error) {
         if (ended) return;
         stream.current?.getTracks().forEach((track) => {
@@ -263,9 +287,13 @@ export function useWebRecognition(
         finishBenchmark('interrupted');
       }
     }
-    void open();
+    // Do not overlap getUserMedia requests when reopening before permission/startup finishes.
+    cameraReady.current = cameraReady.current.then(async () => {
+      if (!ended) await open();
+    });
     return () => {
       ended = true;
+      element.removeEventListener('pause', resume);
       generation.current++;
       clearTimeout(retry);
       resetTracker.current = true;
@@ -289,7 +317,7 @@ export function useWebRecognition(
       setTorch(false);
       speaker.cancel();
     };
-  }, [enabled, visible, video, facing, assets, analyze, restart, speaker]);
+  }, [enabled, visible, video, preview, facing, assets, analyze, restart, speaker]);
 
   async function toggleTorch() {
     const track = stream.current?.getVideoTracks()[0];
@@ -305,6 +333,14 @@ export function useWebRecognition(
 
   return {
     frame,
+    setSpeech(enabled: boolean) {
+      if (enabled) speaker.activate();
+      else speaker.cancel();
+      useStore.getState().setSettings({ speech: enabled });
+    },
+    activateSpeech() {
+      if (useStore.getState().settings?.speech) speaker.activate();
+    },
     cameraKey: `${enabled}:${facing}:${restart}`,
     active,
     loading,

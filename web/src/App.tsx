@@ -16,6 +16,7 @@ import {
   Target,
   Trash2,
   Zap,
+  Volume2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
@@ -83,6 +84,7 @@ export function App() {
   const [photoFailed, setPhotoFailed] = useState(false);
   const file = useRef<HTMLInputElement | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
+  const preview = useRef<HTMLCanvasElement | null>(null);
   const photoUrl = useRef<string | null>(null);
   const imageRevision = useRef(0);
 
@@ -92,7 +94,7 @@ export function App() {
   const benchmark = useBenchmark();
   const { language, t } = useLocale();
   const canAnalyze = Boolean(assets?.files);
-  const scan = useWebRecognition(video, assets, requested && page === 'scanner', facing);
+  const scan = useWebRecognition(video, preview, assets, requested && page === 'scanner', facing);
 
   useEffect(() => {
     let active = true;
@@ -163,6 +165,7 @@ export function App() {
       setRequested(false);
       finishBenchmark('stopped');
     } else {
+      scan.activateSpeech();
       scan.setFrame(null);
       setSource('camera');
       setRequested(true);
@@ -170,6 +173,7 @@ export function App() {
   }
 
   async function openImage(selected?: File) {
+    scan.activateSpeech();
     const revision = ++imageRevision.current;
     setRequested(false);
     finishBenchmark('stopped');
@@ -198,6 +202,7 @@ export function App() {
 
   function startBenchmark(duration: number) {
     if (!settings || !assets?.files) return;
+    scan.activateSpeech();
     beginBenchmark(duration, settings, assets.contract.version);
     imageRevision.current++;
     scan.setFrame(null);
@@ -307,9 +312,16 @@ export function App() {
                 muted
                 playsInline
                 autoPlay
+                className="camera-source"
+                aria-hidden="true"
+              />
+              <canvas
+                key={`preview:${scan.cameraKey}`}
+                ref={preview}
                 className={scan.mirrored ? 'feed live-feed mirror' : 'feed live-feed'}
                 hidden={still}
                 style={{ visibility: scan.active ? 'visible' : 'hidden' }}
+                role="img"
                 aria-label={t.camera}
               />
               {still && (
@@ -386,6 +398,16 @@ export function App() {
                   <RefreshCw size={17} aria-hidden="true" /> {t.flip}
                 </button>
               )}
+              <button
+                type="button"
+                className="button"
+                aria-pressed={settings?.speech ?? false}
+                disabled={!window.speechSynthesis}
+                onClick={() => scan.setSpeech(!settings?.speech)}
+              >
+                <Volume2 size={17} aria-hidden="true" />{' '}
+                {settings?.speech ? t.disableSpeech : t.enableSpeech}
+              </button>
               {scan.torchSupported && (
                 <button
                   type="button"
@@ -523,7 +545,7 @@ export function App() {
           </section>
         )}
         {page === 'settings' && assets && settings && (
-          <Settings assets={assets} settings={settings} />
+          <Settings assets={assets} settings={settings} setSpeech={scan.setSpeech} />
         )}
         {page === 'benchmark' && <Benchmark available={canAnalyze} begin={startBenchmark} />}
 
