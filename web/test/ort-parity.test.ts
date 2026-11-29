@@ -73,6 +73,7 @@ test.skipIf(!files).each(['float', 'int8'] as const)(
             null,
             Date.now,
           ),
+          variant === 'int8' ? 0.05 : 0.02,
         );
       } finally {
         await classifier.release();

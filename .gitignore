@@ -9,6 +9,7 @@ __pycache__/
 # Training artifacts and datasets
 ml/data/
 ml/training/runs/
+ml/training/*.log
 ml/training/bayesian_optim/
 ml/models/*_saved_model/
 *.pt

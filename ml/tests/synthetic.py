@@ -26,8 +26,8 @@ def no_entry_sign(size: int = 200) -> np.ndarray:
 
 # Ground-truth boxes in the scene, as (x1, y1, x2, y2) normalized to 1280x720.
 SCENE_SIGNS = {
-    "Stop": (900 / 1280, 150 / 720, 1020 / 1280, 270 / 720),
-    "No Entry": (300 / 1280, 200 / 720, 390 / 1280, 290 / 720),
+    "B-20 Stop": (900 / 1280, 150 / 720, 1020 / 1280, 270 / 720),
+    "B-2 Zakaz wjazdu": (300 / 1280, 200 / 720, 390 / 1280, 290 / 720),
 }
 
 

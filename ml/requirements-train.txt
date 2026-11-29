@@ -5,6 +5,7 @@ roboflow
 torch
 tensorflow>=2.16
 keras-tuner
+albumentations>=2.0
 pandas
 seaborn
 scikit-learn
