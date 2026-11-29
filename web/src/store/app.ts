@@ -22,11 +22,19 @@ export interface HistoryItem {
   alternatives: Classification[];
 }
 
+export function isIOS(platform = globalThis.navigator): boolean {
+  return Boolean(
+    platform &&
+    (/iPad|iPhone|iPod/.test(platform.userAgent) ||
+      (platform.platform === 'MacIntel' && platform.maxTouchPoints > 1)),
+  );
+}
+
 export function defaultSettings(contract: ModelContract): Settings {
   return {
     ...pipelineDefaults(contract),
-    provider: 'webgpu',
-    targetFps: 12,
+    provider: isIOS() ? 'wasm' : 'webgpu',
+    targetFps: isIOS() ? 5 : 12,
     debug: false,
     speech: false,
     language: 'system',

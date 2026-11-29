@@ -29,6 +29,7 @@ const en = {
   flip: 'Flip camera',
   torch: 'Torch',
   cameraStopped: 'Camera stopped',
+  cameraInterrupted: 'Camera interrupted. Reconnecting…',
   upload: 'Upload photo',
   trySample: 'Scan sample',
   detected: 'Detected signs',
@@ -153,6 +154,7 @@ const pl: typeof en = {
   permission:
     'Odmówiono dostępu do kamery. Sprawdź dostęp w Ustawienia → Safari → Kamera lub w ustawieniach tej witryny.',
   noCamera: 'Nie znaleziono kamery na tym urządzeniu.',
+  cameraInterrupted: 'Kamera została przerwana. Ponowne łączenie…',
   cameraFailure: 'Nie można uruchomić kamery. Zamknij aplikacje, które jej używają.',
   insecure: 'Dostęp do kamery wymaga HTTPS i obsługiwanej przeglądarki.',
   invalidPhoto: 'Nie można odczytać zdjęcia.',

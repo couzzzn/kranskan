@@ -62,18 +62,28 @@ test.skipIf(!files).each(['float', 'int8'] as const)(
                   return values;
                 },
               };
-        expectParity(
-          await runPipeline(
-            sampleFrame(),
-            contract,
-            labels,
-            { ...pipelineDefaults(contract), variant },
-            detect,
-            model,
-            null,
-            Date.now,
+        const buffers = {
+          detector: new Float32Array(detectorSpec.input.shape[1] ** 2 * 3),
+          crop: new Float32Array(classifierSpec.input.shape[1] * classifierSpec.input.shape[2] * 3),
+          quantized: new Int8Array(
+            classifierSpec.input.shape[1] * classifierSpec.input.shape[2] * 3,
           ),
-        );
+        };
+        for (let frame = 0; frame < 2; frame++)
+          expectParity(
+            await runPipeline(
+              sampleFrame(),
+              contract,
+              labels,
+              { ...pipelineDefaults(contract), variant },
+              detect,
+              model,
+              null,
+              Date.now,
+              undefined,
+              buffers,
+            ),
+          );
       } finally {
         await classifier.release();
       }

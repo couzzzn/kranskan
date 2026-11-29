@@ -221,6 +221,8 @@ export function App() {
         : page === 'settings'
           ? t.settingsDescription
           : t.scanDescription;
+  const memoryBytes = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
+    ?.usedJSHeapSize;
   const still = source !== 'camera';
   const frame = scan.active || still ? scan.frame : null;
 
@@ -296,7 +298,10 @@ export function App() {
                       : t.ready}
               </span>
             </div>
-            <div className="viewfinder">
+            <div
+              className="viewfinder"
+              style={{ aspectRatio: still ? undefined : scan.aspectRatio }}
+            >
               <video
                 ref={video}
                 muted
@@ -317,7 +322,9 @@ export function App() {
               {!still && !scan.active && (
                 <div className="stopped">
                   <CameraOff size={32} strokeWidth={1.4} aria-hidden="true" />
-                  <span>{t.cameraStopped}</span>
+                  <span role="status">
+                    {scan.issue === 'cameraInterrupted' ? t.cameraInterrupted : t.cameraStopped}
+                  </span>
                 </div>
               )}
               <div aria-hidden="true" className="corners">
@@ -330,14 +337,26 @@ export function App() {
                 <span className={scan.active ? 'live-dot' : 'still-dot'} />
                 {t[source]}
               </div>
-              <SignOverlay
-                frame={frame}
-                mirrored={!still && scan.mirrored}
-                fit={still ? 'contain' : 'cover'}
-              />
+              <SignOverlay frame={frame} mirrored={!still && scan.mirrored} fit="contain" />
               {settings?.debug && frame && (
                 <span className="live-timing">
-                  {providerName[frame.provider]} · {Math.round(frame.times.totalMs)} ms
+                  {providerName[frame.provider]} · {settings.targetFps} FPS
+                  <br />
+                  {Object.entries(frame.times).map(([stage, ms]) => (
+                    <span key={stage}>
+                      {stage}: {Math.round(ms)} ms
+                      <br />
+                    </span>
+                  ))}
+                  {frame.memoryBytes !== null && (
+                    <>
+                      Worker heap: {(frame.memoryBytes / 1048576).toFixed(1)} MB
+                      <br />
+                    </>
+                  )}
+                  {memoryBytes !== undefined && (
+                    <>UI heap: {(memoryBytes / 1048576).toFixed(1)} MB</>
+                  )}
                 </span>
               )}
             </div>

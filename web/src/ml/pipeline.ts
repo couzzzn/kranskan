@@ -1,6 +1,12 @@
 import { quantize, topClasses } from './classifier';
 import type { ModelContract } from './contract';
-import { cropGeometry, letterboxGeometry, type Detection } from './letterbox';
+import {
+  cropGeometry,
+  letterboxGeometry,
+  type Detection,
+  type Crop,
+  type Letterbox,
+} from './letterbox';
 import { cropTensor, letterboxTensor, type RgbImage } from './pixels';
 import { trackingSteps, type TrackerState, type TrackedSign } from './tracker';
 import { postprocess } from './yoloDecode';
@@ -47,6 +53,14 @@ type Infer<T extends Float32Array | Int8Array> = (input: T) => T | Promise<T>;
 export type ClassifierInference =
   { variant: 'float'; run: Infer<Float32Array> } | { variant: 'int8'; run: Infer<Int8Array> };
 
+export interface PipelineBuffers {
+  detector: Float32Array;
+  crop: Float32Array;
+  quantized: Int8Array;
+  letterbox?: (geometry: Letterbox) => Float32Array;
+  cropImage?: (geometry: Crop) => Float32Array;
+}
+
 export async function runPipeline(
   frame: RgbImage,
   contract: ModelContract,
@@ -57,14 +71,18 @@ export async function runPipeline(
   tracker: TrackerState | null,
   now: () => number,
   startedAt = now(),
+  buffers?: PipelineBuffers,
 ): Promise<PipelineResult> {
   const geometry = letterboxGeometry(frame, contract.detector.input.shape[1]);
-  const detectorInput = letterboxTensor(
-    frame,
-    geometry,
-    contract.detector.input.letterbox_pad_value,
-    contract.detector.input.channel_order,
-  );
+  const detectorInput =
+    buffers?.letterbox?.(geometry) ??
+    letterboxTensor(
+      frame,
+      geometry,
+      contract.detector.input.letterbox_pad_value,
+      contract.detector.input.channel_order,
+      buffers?.detector,
+    );
   const resized = now();
   const raw = await detect(detectorInput);
   const detected = now();
@@ -80,18 +98,22 @@ export async function runPipeline(
 
   const { input, int8 } = contract.classifier;
   const classify = async (box: Detection) => {
-    const crop = cropTensor(
-      frame,
-      cropGeometry(box, frame),
-      {
-        width: input.shape[2],
-        height: input.shape[1],
-      },
-      input.channel_order,
-    );
+    const geometry = cropGeometry(box, frame);
+    const crop =
+      buffers?.cropImage?.(geometry) ??
+      cropTensor(
+        frame,
+        geometry,
+        {
+          width: input.shape[2],
+          height: input.shape[1],
+        },
+        input.channel_order,
+        buffers?.crop,
+      );
     return classifier.variant === 'int8'
       ? topClasses(
-          await classifier.run(quantize(crop, int8.input)),
+          await classifier.run(quantize(crop, int8.input, buffers?.quantized)),
           labels,
           options.topK,
           options.classificationThreshold,

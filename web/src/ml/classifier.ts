@@ -7,9 +7,12 @@ export interface Classification {
   score: number;
 }
 
-export function quantize(input: Float32Array, tensor: QuantizedTensor): Int8Array {
+export function quantize(
+  input: Float32Array,
+  tensor: QuantizedTensor,
+  out = new Int8Array(input.length),
+): Int8Array {
   'worklet';
-  const out = new Int8Array(input.length);
   for (let i = 0; i < input.length; i++) {
     const value = Math.fround(Math.fround(input[i] / tensor.scale) + tensor.zero_point);
     out[i] = clamp(roundEven(value), -128, 127);
