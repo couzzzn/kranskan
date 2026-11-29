@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Recognition worker smoke test</title>
+  <body>
+    <pre id="result">Running…</pre>
+    <script type="module">
+      import { loadModelAssets, assetUrl } from '../src/ml/models.ts';
+      import { defaultSettings } from '../src/store/app.ts';
+      import { RecognitionClient } from '../src/camera/recognitionClient.ts';
+      import expected from '../../ml/samples/synthetic_scene.expected.json';
+
+      window.smokeTest = (async () => {
+        const assets = await loadModelAssets();
+        const image = new Image();
+        image.src = assetUrl('samples/synthetic_scene.png');
+        await image.decode();
+        const results = [];
+        for (const variant of ['float', 'int8']) {
+          const options = { ...defaultSettings(assets.contract), variant };
+          const client = new RecognitionClient(assets, options, 'wasm');
+          try {
+            await client.ready;
+            for (let frame = 0; frame < 2; frame++) {
+              let ticks = 0;
+              const timer = setInterval(() => ticks++, 10);
+              let result;
+              try {
+                result = await client.analyze(await createImageBitmap(image), options, false, true);
+              } finally {
+                clearInterval(timer);
+              }
+              if (!ticks) throw new Error('UI did not tick during inference');
+              if (result.signs.length !== expected.signs.length)
+                throw new Error('Sign count mismatch');
+              result.signs.forEach((sign, index) => {
+                const gold = expected.signs[index];
+                const coords = [sign.box.x1, sign.box.y1, sign.box.x2, sign.box.y2];
+                if (
+                  coords.some((coord, i) => Math.abs(coord - gold.box[i]) > 0.01) ||
+                  sign.classes[0]?.classId !== gold.class_id ||
+                  Math.abs(sign.classes[0].score - gold.class_score) > 0.02 ||
+                  Math.abs(sign.box.score - gold.detection_score) > 0.02
+                )
+                  throw new Error('Worker parity mismatch');
+              });
+              results.push({ variant, frame, ticks, times: result.times });
+            }
+          } finally {
+            client.close();
+          }
+        }
+        return results;
+      })();
+      window.smokeTest.then(
+        (result) =>
+          (document.querySelector('#result').textContent = JSON.stringify(result, null, 2)),
+        (error) => (document.querySelector('#result').textContent = error.stack),
+      );
+    </script>
+  </body>
+</html>

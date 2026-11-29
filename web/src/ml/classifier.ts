@@ -7,9 +7,12 @@ export interface Classification {
   score: number;
 }
 
-export function quantize(input: Float32Array, tensor: QuantizedTensor): Int8Array {
+export function quantize(
+  input: Float32Array,
+  tensor: QuantizedTensor,
+  out = new Int8Array(input.length),
+): Int8Array {
   'worklet';
-  const out = new Int8Array(input.length);
   for (let i = 0; i < input.length; i++) {
     const value = Math.fround(Math.fround(input[i] / tensor.scale) + tensor.zero_point);
     out[i] = clamp(roundEven(value), -128, 127);
@@ -26,11 +29,15 @@ export function topClasses(
 ): Classification[] {
   'worklet';
   const classes: Classification[] = [];
+  let bestScore = 0;
   for (let classId = 0; classId < output.length; classId++) {
     const score = tensor
       ? Math.fround((output[classId] - tensor.zero_point) * tensor.scale)
       : output[classId];
-    if (score >= threshold) classes.push({ classId, label: labels[classId], score });
+    if (Number.isFinite(score)) bestScore = Math.max(bestScore, score);
+    if (Number.isFinite(score) && score >= threshold)
+      classes.push({ classId, label: labels[classId], score });
   }
+  if (!classes.length) return [{ classId: -1, label: 'Unknown', score: bestScore }];
   return classes.sort((a, b) => b.score - a.score || a.classId - b.classId).slice(0, topK);
 }

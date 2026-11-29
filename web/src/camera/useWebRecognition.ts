@@ -1,92 +1,33 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { captureBenchmark, finishBenchmark } from '../benchmark/session';
-import type { Size } from '../ml/letterbox';
-import {
-  loadModelSessions,
-  type ModelAssets,
-  type ModelSessions,
-  type Provider,
-} from '../ml/models';
-import type { RgbImage } from '../ml/pixels';
-import { runPipeline, type PipelineResult } from '../ml/pipeline';
-import type { TrackerState } from '../ml/tracker';
-import { useStore, type Settings } from '../store/app';
+import type { ModelAssets } from '../ml/models';
+import { adaptFrameRate } from './frameRate';
+import { RecognitionClient } from './recognitionClient';
+import type { WorkerResult } from './workerProtocol';
+import { useStore } from '../store/app';
+import { createSignSpeaker } from './speech';
+import { drawPreview } from './preview';
 
-export interface RecognitionFrame extends Omit<PipelineResult, 'tracker'> {
-  frame: Size;
-  provider: Provider;
+export interface RecognitionFrame extends WorkerResult {
   capturedAt: number;
 }
 
-export type CameraIssue = 'permission' | 'noCamera' | 'cameraFailure' | 'insecure' | 'modelFailure';
+export type CameraIssue =
+  'permission' | 'noCamera' | 'cameraFailure' | 'insecure' | 'modelFailure' | 'cameraInterrupted';
 export type Facing = 'environment' | 'user';
-
-function readRgb(
-  source: HTMLVideoElement | HTMLImageElement,
-  canvas: HTMLCanvasElement,
-): RgbImage | null {
-  const video = source instanceof HTMLVideoElement;
-  const width = video ? source.videoWidth : source.naturalWidth;
-  const height = video ? source.videoHeight : source.naturalHeight;
-  if (!width || !height) return null;
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) return null;
-  context.drawImage(source, 0, 0, width, height);
-  const rgba = context.getImageData(0, 0, width, height).data;
-  const pixels = new Uint8Array(width * height * 3);
-  for (let input = 0, output = 0; input < rgba.length; input += 4, output += 3) {
-    pixels[output] = rgba[input];
-    pixels[output + 1] = rgba[input + 1];
-    pixels[output + 2] = rgba[input + 2];
-  }
-  return { width, height, pixels };
-}
 
 function wake() {
   return navigator.wakeLock?.request('screen').catch(() => undefined);
 }
 
-function announce(labels: string[], language: Settings['language']) {
-  const synthesis = window.speechSynthesis;
-  if (!synthesis || !labels.length) return;
-  const lang = language === 'system' ? navigator.language : language;
-  const voice = synthesis
-    .getVoices()
-    .find(
-      (item) =>
-        item.localService && item.lang.toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()),
-    );
-  if (!voice) return;
-  const utterance = new SpeechSynthesisUtterance(labels.join(', '));
-  utterance.voice = voice;
-  utterance.lang = voice.lang;
-  synthesis.speak(utterance);
-}
-
-interface Engine {
-  promise: Promise<ModelSessions>;
-  inference?: Promise<PipelineResult>;
-}
-
-function releaseEngine(engine: Engine | null) {
-  if (!engine) return;
-  void engine.promise.then(
-    async (loaded) => {
-      await engine.inference?.catch(() => undefined);
-      await loaded.release();
-    },
-    () => undefined,
-  );
-}
-
 export function useWebRecognition(
   video: RefObject<HTMLVideoElement | null>,
+  preview: RefObject<HTMLCanvasElement | null>,
   assets: ModelAssets | null,
   enabled: boolean,
   facing: Facing,
 ) {
+  const [restart, setRestart] = useState(0);
   const [visible, setVisible] = useState(!document.hidden);
   const [frame, setFrame] = useState<RecognitionFrame | null>(null);
   const [active, setActive] = useState(false);
@@ -95,33 +36,52 @@ export function useWebRecognition(
   const [mirrored, setMirrored] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torch, setTorch] = useState(false);
+  const [speaker] = useState(() => createSignSpeaker());
+  const speech = useStore((state) => state.settings?.speech ?? false);
+  useEffect(() => {
+    if (!speech) speaker.cancel();
+  }, [speech, speaker]);
+  useEffect(() => () => speaker.cancel(), [speaker]);
   const variant = useStore((state) => state.settings?.variant ?? 'float');
   const preferred = useStore((state) => state.settings?.provider ?? 'webgpu');
 
   const stream = useRef<MediaStream | null>(null);
+  const cameraReady = useRef<Promise<void>>(Promise.resolve());
   const reading = useRef(false);
   const completed = useRef<Promise<void>>(Promise.resolve());
-  const tracker = useRef<TrackerState>({ nextId: 1, tracks: [] });
-  const canvas = useRef<HTMLCanvasElement | null>(null);
-  const engine = useRef<Engine | null>(null);
+  const resetTracker = useRef(true);
+  const slowFrames = useRef(0);
+  const engine = useRef<RecognitionClient | null>(null);
   const generation = useRef(0);
 
   useEffect(() => {
     const changed = () => {
       setVisible(!document.hidden);
-      if (document.hidden) finishBenchmark('interrupted');
+      if (document.hidden) {
+        if (stream.current) setIssue('cameraInterrupted');
+        speaker.cancel();
+        finishBenchmark('interrupted');
+      }
+    };
+    const restored = () => {
+      setVisible(!document.hidden);
+      setRestart((value) => value + 1);
     };
     document.addEventListener('visibilitychange', changed);
-    return () => document.removeEventListener('visibilitychange', changed);
-  }, []);
+    window.addEventListener('pageshow', restored);
+    return () => {
+      document.removeEventListener('visibilitychange', changed);
+      window.removeEventListener('pageshow', restored);
+    };
+  }, [speaker]);
 
   useEffect(() => {
-    tracker.current = { nextId: 1, tracks: [] };
+    resetTracker.current = true;
     setFrame(null);
     setLoading(false);
     return () => {
       generation.current++;
-      releaseEngine(engine.current);
+      engine.current?.close();
       engine.current = null;
     };
   }, [assets, variant, preferred]);
@@ -153,69 +113,45 @@ export function useWebRecognition(
       let pending = engine.current;
 
       try {
-        const started = performance.now();
-        const unpacked = readRgb(source, (canvas.current ??= document.createElement('canvas')));
-        if (!unpacked) return;
-        const resizedAt = performance.now();
         if (!pending) {
           setLoading(true);
-          pending = {
-            promise: loadModelSessions(assets, settings.variant, settings.provider),
-          };
+          pending = new RecognitionClient(assets, settings, settings.provider);
           engine.current = pending;
         }
-        const run = (entry: Engine, session: ModelSessions) => {
-          entry.inference = runPipeline(
-            unpacked,
-            assets.contract,
-            assets.labels,
-            settings,
-            session.detect,
-            session.classifier,
-            live ? tracker.current : null,
-            () => performance.now(),
-          );
-          return entry.inference;
-        };
-        let session = await pending.promise;
+        await pending.ready;
         if (!relevant()) return;
-        let processed: PipelineResult;
-        try {
-          processed = await run(pending, session);
-        } catch (error) {
-          if (session.provider !== 'webgpu' || !relevant()) throw error;
-          releaseEngine(pending);
-          pending = { promise: loadModelSessions(assets, settings.variant, 'wasm') };
-          engine.current = pending;
-          session = await pending.promise;
-          if (!relevant()) return;
-          processed = await run(pending, session);
+        const started = performance.now();
+        const bitmap = await createImageBitmap(source);
+        if (!relevant()) {
+          bitmap.close();
+          return;
         }
+        const conversion = performance.now() - started;
+        const reset = resetTracker.current;
+        resetTracker.current = false;
+        const result = await pending.analyze(bitmap, settings, live, reset);
         if (!relevant()) return;
-        const { tracker: next, ...result } = processed;
-        if (live && next) tracker.current = next;
-        const conversion = resizedAt - started;
-        result.times.resizeMs += conversion;
         result.times.totalMs += conversion;
-        const output = {
+        if (live) {
+          const rate = adaptFrameRate(settings.targetFps, slowFrames.current, result.times.totalMs);
+          slowFrames.current = rate.slowFrames;
+          if (rate.targetFps !== settings.targetFps)
+            useStore.getState().setSettings({ targetFps: rate.targetFps });
+        }
+        const output: RecognitionFrame = {
           ...result,
           signs: result.signs.filter((sign) => sign.confirmed && sign.classes.length),
-          frame: { width: unpacked.width, height: unpacked.height },
-          provider: session.provider,
           capturedAt: Date.now(),
         };
         setFrame(output);
-        const fresh = useStore.getState().record(output);
-        if (live) captureBenchmark(output, session.provider);
-        if (settings.speech)
-          announce(
-            fresh.map(({ label }) => label),
-            settings.language,
-          );
+        useStore.getState().record(output);
+        if (live) captureBenchmark(output, result.provider);
+        if (useStore.getState().settings?.speech)
+          speaker.announce(output.signs.map((sign) => sign.classes[0].label));
       } catch {
         if (pending && engine.current === pending) {
           engine.current = null;
-          releaseEngine(pending);
+          pending.close();
         }
         if (!relevant()) return;
         setIssue('modelFailure');
@@ -227,7 +163,7 @@ export function useWebRecognition(
         if (revision === generation.current) setLoading(false);
       }
     },
-    [assets],
+    [assets, speaker],
   );
 
   useEffect(() => {
@@ -237,16 +173,36 @@ export function useWebRecognition(
     let failed = false;
     let handle: number | undefined;
     let last = -Infinity;
+    let lastPreview = -Infinity;
+    let previewReady = false;
+    slowFrames.current = 0;
     let lock: WakeLockSentinel | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
+    const resume = () => {
+      if (!ended && !document.hidden && stream.current?.active)
+        void element.play().catch(() => undefined);
+    };
+    element.addEventListener('pause', resume);
     const viaVideo = typeof element.requestVideoFrameCallback === 'function';
     function next() {
-      if (ended || failed || !assets?.files) return;
+      if (ended || failed) return;
       handle = viaVideo ? element!.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
     }
     function tick(now: number) {
+      if (
+        preview.current &&
+        now - lastPreview >= 1000 / 30 &&
+        drawPreview(element!, preview.current)
+      ) {
+        lastPreview = now;
+        if (!previewReady) {
+          previewReady = true;
+          setActive(true);
+        }
+      }
       const fps = useStore.getState().settings?.targetFps ?? 12;
-      if (!reading.current && now - last >= 1000 / fps) {
+      if (assets?.files && previewReady && !reading.current && now - last >= 1000 / fps) {
         last = now;
         void analyze(element!, true).catch(() => {
           failed = true;
@@ -260,9 +216,9 @@ export function useWebRecognition(
         return;
       }
       try {
-        setIssue(null);
+        if (useStore.getState().settings) setLoading(true);
         setFrame(null);
-        tracker.current = { nextId: 1, tracks: [] };
+        resetTracker.current = true;
         const media = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
@@ -273,6 +229,24 @@ export function useWebRecognition(
         }
         stream.current = media;
         const track = media.getVideoTracks()[0];
+        track.onended = () => {
+          if (ended) return;
+          failed = true;
+          media.getTracks().forEach((track) => {
+            track.onended = null;
+            track.stop();
+          });
+          stream.current = null;
+          element!.srcObject = null;
+          engine.current?.close();
+          engine.current = null;
+          setActive(false);
+          setFrame(null);
+          setIssue('cameraInterrupted');
+          speaker.cancel();
+          finishBenchmark('interrupted');
+          retry = setTimeout(() => setRestart((value) => value + 1), 500);
+        };
         setMirrored((track.getSettings().facingMode ?? facing) === 'user');
         setTorchSupported(
           Boolean((track.getCapabilities?.() as { torch?: boolean } | undefined)?.torch),
@@ -280,18 +254,26 @@ export function useWebRecognition(
         setTorch(false);
         element!.srcObject = media;
         await element!.play();
-        if (ended) return;
-        setActive(true);
+        if (ended || failed) return;
+        setIssue(null);
+        setLoading(false);
+        if (preview.current && drawPreview(element!, preview.current)) {
+          previewReady = true;
+          setActive(true);
+        }
         if (assets?.files) {
           void wake()?.then((value) => {
             if (ended) void value?.release();
             else lock = value;
           });
-          next();
         }
+        next();
       } catch (error) {
         if (ended) return;
-        stream.current?.getTracks().forEach((track) => track.stop());
+        stream.current?.getTracks().forEach((track) => {
+          track.onended = null;
+          track.stop();
+        });
         stream.current = null;
         const name = error instanceof DOMException ? error.name : '';
         setIssue(
@@ -301,26 +283,41 @@ export function useWebRecognition(
               ? 'noCamera'
               : 'cameraFailure',
         );
+        setLoading(false);
         finishBenchmark('interrupted');
       }
     }
-    void open();
+    // Do not overlap getUserMedia requests when reopening before permission/startup finishes.
+    cameraReady.current = cameraReady.current.then(async () => {
+      if (!ended) await open();
+    });
     return () => {
       ended = true;
+      element.removeEventListener('pause', resume);
+      generation.current++;
+      clearTimeout(retry);
+      resetTracker.current = true;
+      engine.current?.close();
+      engine.current = null;
       if (handle !== undefined) {
         if (viaVideo) element.cancelVideoFrameCallback(handle);
         else cancelAnimationFrame(handle);
       }
-      stream.current?.getTracks().forEach((track) => track.stop());
+      stream.current?.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
       stream.current = null;
+      element.pause();
       element.srcObject = null;
+      element.load();
       void lock?.release().catch(() => undefined);
       setActive(false);
       setTorchSupported(false);
       setTorch(false);
-      if (useStore.getState().settings?.speech) window.speechSynthesis?.cancel();
+      speaker.cancel();
     };
-  }, [enabled, visible, video, facing, assets, analyze]);
+  }, [enabled, visible, video, preview, facing, assets, analyze, restart, speaker]);
 
   async function toggleTorch() {
     const track = stream.current?.getVideoTracks()[0];
@@ -336,6 +333,15 @@ export function useWebRecognition(
 
   return {
     frame,
+    setSpeech(enabled: boolean) {
+      if (enabled) speaker.activate();
+      else speaker.cancel();
+      useStore.getState().setSettings({ speech: enabled });
+    },
+    activateSpeech() {
+      if (useStore.getState().settings?.speech) speaker.activate();
+    },
+    cameraKey: `${enabled}:${facing}:${restart}`,
     active,
     loading,
     issue,

@@ -31,9 +31,12 @@ const voteWindow = 3;
 
 function smooth(votes: Classification[][], topK: number): Classification[] {
   'worklet';
+  const latest = votes.at(-1) ?? [];
+  if (latest[0]?.classId === -1) return latest;
   const totals: Record<number, { count: number; classification: Classification }> = {};
   for (const vote of votes) {
     for (const candidate of vote) {
+      if (candidate.classId < 0) continue;
       const total = totals[candidate.classId] ?? {
         count: 0,
         classification: { ...candidate, score: 0 },
@@ -61,8 +64,9 @@ export function* trackingSteps(
   boxes: Detection[],
   now: number,
   topK: number,
+  maxAgeMs = expirationMs,
 ): Generator<Detection, { state: TrackerState; signs: TrackedSign[] }, Classification[]> {
-  const available = previous.tracks.filter((track) => now - track.seenAt < expirationMs);
+  const available = previous.tracks.filter((track) => now - track.seenAt < maxAgeMs);
   const tracks: Track[] = [];
   const signs: TrackedSign[] = [];
   let nextId = previous.nextId;

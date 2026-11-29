@@ -58,9 +58,9 @@ export function letterboxTensor(
   lb: Letterbox,
   padValue: number,
   order: ChannelOrder,
+  out = new Float32Array(lb.size * lb.size * 3),
 ): Float32Array {
   'worklet';
-  const out = new Float32Array(lb.size * lb.size * 3);
   out.fill(padValue / 255);
   const xs = linearAxis(frame.width, lb.width);
   const ys = linearAxis(frame.height, lb.height);
@@ -92,9 +92,9 @@ export function cropTensor(
   crop: Crop,
   size: Size,
   order: ChannelOrder,
+  out = new Float32Array(size.width * size.height * 3),
 ): Float32Array {
   'worklet';
-  const out = new Float32Array(size.width * size.height * 3);
   const area = crop.width >= size.width && crop.height >= size.height;
   const xs = area ? areaAxis(crop.width, size.width) : linearAxis(crop.width, size.width, true);
   const ys = area ? areaAxis(crop.height, size.height) : linearAxis(crop.height, size.height, true);

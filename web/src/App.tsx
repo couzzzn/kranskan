@@ -16,6 +16,7 @@ import {
   Target,
   Trash2,
   Zap,
+  Volume2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
@@ -63,7 +64,9 @@ function SignRow({ sign, detail }: { sign: HistoryItem; detail: string }) {
           </span>
         )}
       </div>
-      <strong className="confidence">{Math.round(sign.score * 100)}%</strong>
+      <strong className="confidence">
+        {sign.classId < 0 ? '—' : `${Math.round(sign.score * 100)}%`}
+      </strong>
     </div>
   );
 }
@@ -81,6 +84,7 @@ export function App() {
   const [photoFailed, setPhotoFailed] = useState(false);
   const file = useRef<HTMLInputElement | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
+  const preview = useRef<HTMLCanvasElement | null>(null);
   const photoUrl = useRef<string | null>(null);
   const imageRevision = useRef(0);
 
@@ -90,7 +94,7 @@ export function App() {
   const benchmark = useBenchmark();
   const { language, t } = useLocale();
   const canAnalyze = Boolean(assets?.files);
-  const scan = useWebRecognition(video, assets, requested && page === 'scanner', facing);
+  const scan = useWebRecognition(video, preview, assets, requested && page === 'scanner', facing);
 
   useEffect(() => {
     let active = true;
@@ -161,6 +165,7 @@ export function App() {
       setRequested(false);
       finishBenchmark('stopped');
     } else {
+      scan.activateSpeech();
       scan.setFrame(null);
       setSource('camera');
       setRequested(true);
@@ -168,6 +173,7 @@ export function App() {
   }
 
   async function openImage(selected?: File) {
+    scan.activateSpeech();
     const revision = ++imageRevision.current;
     setRequested(false);
     finishBenchmark('stopped');
@@ -196,6 +202,7 @@ export function App() {
 
   function startBenchmark(duration: number) {
     if (!settings || !assets?.files) return;
+    scan.activateSpeech();
     beginBenchmark(duration, settings, assets.contract.version);
     imageRevision.current++;
     scan.setFrame(null);
@@ -221,6 +228,8 @@ export function App() {
         : page === 'settings'
           ? t.settingsDescription
           : t.scanDescription;
+  const memoryBytes = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
+    ?.usedJSHeapSize;
   const still = source !== 'camera';
   const frame = scan.active || still ? scan.frame : null;
 
@@ -296,14 +305,23 @@ export function App() {
                       : t.ready}
               </span>
             </div>
-            <div className="viewfinder">
+            <div className={!still && scan.active ? 'viewfinder live' : 'viewfinder'}>
               <video
+                key={scan.cameraKey}
                 ref={video}
                 muted
                 playsInline
                 autoPlay
+                className="camera-source"
+                aria-hidden="true"
+              />
+              <canvas
+                key={`preview:${scan.cameraKey}`}
+                ref={preview}
                 className={scan.mirrored ? 'feed live-feed mirror' : 'feed live-feed'}
-                hidden={still || !scan.active}
+                hidden={still}
+                style={{ visibility: scan.active ? 'visible' : 'hidden' }}
+                role="img"
                 aria-label={t.camera}
               />
               {still && (
@@ -317,7 +335,9 @@ export function App() {
               {!still && !scan.active && (
                 <div className="stopped">
                   <CameraOff size={32} strokeWidth={1.4} aria-hidden="true" />
-                  <span>{t.cameraStopped}</span>
+                  <span role="status">
+                    {scan.issue === 'cameraInterrupted' ? t.cameraInterrupted : t.cameraStopped}
+                  </span>
                 </div>
               )}
               <div aria-hidden="true" className="corners">
@@ -331,13 +351,30 @@ export function App() {
                 {t[source]}
               </div>
               <SignOverlay
+                key={still ? 'overlay:still' : `overlay:${scan.cameraKey}`}
                 frame={frame}
                 mirrored={!still && scan.mirrored}
-                fit={still ? 'contain' : 'cover'}
+                fit="contain"
               />
               {settings?.debug && frame && (
                 <span className="live-timing">
-                  {providerName[frame.provider]} · {Math.round(frame.times.totalMs)} ms
+                  {providerName[frame.provider]} · {settings.targetFps} FPS
+                  <br />
+                  {Object.entries(frame.times).map(([stage, ms]) => (
+                    <span key={stage}>
+                      {stage}: {Math.round(ms)} ms
+                      <br />
+                    </span>
+                  ))}
+                  {frame.memoryBytes !== null && (
+                    <>
+                      Worker heap: {(frame.memoryBytes / 1048576).toFixed(1)} MB
+                      <br />
+                    </>
+                  )}
+                  {memoryBytes !== undefined && (
+                    <>UI heap: {(memoryBytes / 1048576).toFixed(1)} MB</>
+                  )}
                 </span>
               )}
             </div>
@@ -361,6 +398,16 @@ export function App() {
                   <RefreshCw size={17} aria-hidden="true" /> {t.flip}
                 </button>
               )}
+              <button
+                type="button"
+                className="button"
+                aria-pressed={settings?.speech ?? false}
+                disabled={!window.speechSynthesis}
+                onClick={() => scan.setSpeech(!settings?.speech)}
+              >
+                <Volume2 size={17} aria-hidden="true" />{' '}
+                {settings?.speech ? t.disableSpeech : t.enableSpeech}
+              </button>
               {scan.torchSupported && (
                 <button
                   type="button"
@@ -498,7 +545,7 @@ export function App() {
           </section>
         )}
         {page === 'settings' && assets && settings && (
-          <Settings assets={assets} settings={settings} />
+          <Settings assets={assets} settings={settings} setSpeech={scan.setSpeech} />
         )}
         {page === 'benchmark' && <Benchmark available={canAnalyze} begin={startBenchmark} />}
 

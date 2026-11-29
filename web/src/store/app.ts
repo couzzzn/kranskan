@@ -8,7 +8,6 @@ import { pipelineDefaults, type PipelineOptions } from '../ml/pipeline';
 
 export interface Settings extends PipelineOptions {
   provider: Provider;
-  targetFps: number;
   debug: boolean;
   speech: boolean;
   language: Language;
@@ -22,11 +21,19 @@ export interface HistoryItem {
   alternatives: Classification[];
 }
 
+export function isIOS(platform = globalThis.navigator): boolean {
+  return Boolean(
+    platform &&
+    (/iPad|iPhone|iPod/.test(platform.userAgent) ||
+      (platform.platform === 'MacIntel' && platform.maxTouchPoints > 1)),
+  );
+}
+
 export function defaultSettings(contract: ModelContract): Settings {
   return {
     ...pipelineDefaults(contract),
-    provider: 'webgpu',
-    targetFps: 12,
+    provider: isIOS() ? 'wasm' : 'webgpu',
+    targetFps: isIOS() ? 5 : 12,
     debug: false,
     speech: false,
     language: 'system',
@@ -58,7 +65,7 @@ export const useStore = create<State>((set) => ({
       let history = state.history;
       for (const sign of signs) {
         const best = sign.classes[0];
-        if (!best) continue;
+        if (!best || best.classId < 0) continue;
         const item = {
           classId: best.classId,
           label: best.label,

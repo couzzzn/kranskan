@@ -71,11 +71,17 @@ function verify(session: InferenceSession, name: string, input: Spec, output: Sp
 }
 
 function runner(session: InferenceSession, createTensor: typeof Tensor) {
+  let previous: Float32Array | Int8Array | undefined;
+  let tensor: Tensor;
   return async (input: Float32Array | Int8Array, shape: readonly number[]) => {
-    const tensor =
-      input instanceof Int8Array
-        ? new createTensor('int8', input, shape)
-        : new createTensor('float32', input, shape);
+    if (input !== previous) {
+      tensor?.dispose();
+      previous = input;
+      tensor =
+        input instanceof Int8Array
+          ? new createTensor('int8', input, shape)
+          : new createTensor('float32', input, shape);
+    }
     const result = await session.run({ [session.inputNames[0]]: tensor });
     return result[session.outputNames[0]].data;
   };
@@ -88,7 +94,7 @@ export async function loadModelSessions(
 ): Promise<ModelSessions> {
   if (!assets.files) throw new Error('The ONNX models are not listed in the contract.');
   const ort = await import('onnxruntime-web/webgpu');
-  ort.env.wasm.wasmPaths = new URL(assetUrl('ort/'), window.location.href).href;
+  ort.env.wasm.wasmPaths = new URL(assetUrl('ort/'), globalThis.location.href).href;
   ort.env.wasm.numThreads = globalThis.crossOriginIsolated
     ? Math.min(4, navigator.hardwareConcurrency || 1)
     : 1;
