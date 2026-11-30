@@ -47,8 +47,11 @@ def gtsrb(root: Path, test_gt: Path, mapping: dict):
 
     for gt in sorted((root / "Final_Training" / "Images").glob("*/GT-*.csv")):
         for row in read_gt(gt):
+            track, frame = row["Filename"].removesuffix(".ppm").split("_")
+            # Tracks are ~30 near-identical frames of one sign; every 3rd keeps the variety, not the bulk.
+            if int(frame) % 3:
+                continue
             if code := mapping.get(("gtsrb", int(row["ClassId"]))):
-                track = row["Filename"].split("_")[0]
                 split = "val" if zlib.crc32(f"gtsrb/{row['ClassId']}/{track}".encode()) % 100 < VAL_PERCENT else "train"
                 yield split, code, "gtsrb", roi(gt.parent / row["Filename"], row)
     for row in read_gt(test_gt):

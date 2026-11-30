@@ -143,3 +143,13 @@ test('low confidence, invalid outputs and INT8 fallback produce Unknown instead 
     )[0].label,
   ).toBe('Unknown');
 });
+
+test("the model's own Unknown class is reported as Unknown and never offered as an alternative", () => {
+  const names = ['B-20 Stop', 'Unknown', 'B-2 Zakaz wjazdu'];
+  expect(topClasses(new Float32Array([0.2, 0.7, 0.1]), names, 3, 0.05)).toEqual([
+    { classId: -1, label: 'Unknown', score: Math.fround(0.7) },
+  ]);
+  expect(topClasses(new Float32Array([0.6, 0.3, 0.1]), names, 3, 0.05).map((c) => c.label)).toEqual(
+    ['B-20 Stop', 'B-2 Zakaz wjazdu'],
+  );
+});

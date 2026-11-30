@@ -26,6 +26,8 @@ ML = HERE.parent
 CALIBRATION = "calibration_image_sample_data_20x128x128x3_float32.npy"
 
 
+# Float32 on purpose: full INT8 cut test recall from 87% to 39%, and in onnxruntime-web (the app) the float
+# model is already faster than the previous INT8 detector.
 def export_tflite(weights: Path, imgsz: int) -> Path:
     import onnx
     from onnx import helper, numpy_helper
@@ -33,14 +35,15 @@ def export_tflite(weights: Path, imgsz: int) -> Path:
 
     model = onnx.load(YOLO(str(weights)).export(format="onnx", imgsz=imgsz, opset=17, simplify=True))
     # Ultralytics ONNX boxes are in input pixels; the contract expects cx, cy, w, h normalized to 0..1.
+    # Scale the box branch before it joins the scores, so both share a 0..1 range in one tensor.
     output = model.graph.output[0]
-    channels = output.type.tensor_type.shape.dim[1].dim_value
-    scale = np.ones((1, channels, 1), np.float32)
-    scale[0, :4, 0] = 1.0 / imgsz
-    model.graph.initializer.append(numpy_helper.from_array(scale, "box_scale"))
-    for node in model.graph.node:
-        node.output[:] = [f"{name}_pixels" if name == output.name else name for name in node.output]
-    model.graph.node.append(helper.make_node("Mul", [f"{output.name}_pixels", "box_scale"], [output.name]))
+    head = next(n for n in model.graph.node if output.name in n.output)
+    assert head.op_type == "Concat", f"unexpected YOLO head: {head.op_type}"
+    model.graph.initializer.append(numpy_helper.from_array(np.array(1.0 / imgsz, np.float32), "box_scale"))
+    boxes = head.input[0]
+    model.graph.node.insert(list(model.graph.node).index(head),
+                            helper.make_node("Mul", [boxes, "box_scale"], [f"{boxes}_normalized"]))
+    head.input[0] = f"{boxes}_normalized"
     scaled = weights.parent / "sign_detector_nchw.onnx"
     onnx.save(model, scaled)
 
@@ -67,10 +70,11 @@ def main():
     p.add_argument("--export-only", type=Path, help="Skip training; export these weights")
     p.add_argument("--no-export", action="store_true", help="Train only (e.g. on Colab); export locally later")
     p.add_argument("--name", default="sign_detector")
+    p.add_argument("--project", type=Path, default=HERE / "runs", help="Where runs/checkpoints are saved")
     args = p.parse_args()
 
     if args.export_only:
-        print(f"TFLite: {export_tflite(args.export_only, args.imgsz)}")
+        print(f"TFLite: {export_tflite(args.export_only.resolve(), args.imgsz)}")
         return
 
     if args.device == "cpu":
@@ -86,7 +90,7 @@ def main():
         fraction=args.fraction, workers=8, patience=10, cos_lr=True, close_mosaic=5, single_cls=True,
         # Signs are small and read left/right; flipping would teach mirrored arrows as normal.
         fliplr=0.0, scale=0.5, degrees=3.0, hsv_h=0.01,
-        project=str(HERE / "runs"), name=args.name, exist_ok=False, resume=bool(args.resume), plots=True)
+        project=str(args.project), name=args.name, exist_ok=False, resume=bool(args.resume), plots=True)
 
     best = Path(model.trainer.best)
     if args.no_export:

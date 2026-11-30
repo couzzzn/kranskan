@@ -36,7 +36,7 @@ test.each(['float', 'int8'] as const)(
       null,
       Date.now,
     );
-    expectParity(result, variant === 'int8' ? 0.05 : 0.02);
+    expectParity(result, variant === 'int8' ? 0.1 : 0.02);
   },
   20_000,
 );

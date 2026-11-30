@@ -50,7 +50,11 @@ afterEach(() => {
 });
 
 test('every model label has a group; result order is priority, prohibitory, mandatory, warning', () => {
-  expect(labels.every((label) => signGroup(label) >= 1 && signGroup(label) <= 8)).toBe(true);
+  expect(
+    labels
+      .filter((label) => label !== 'Unknown')
+      .every((label) => signGroup(label) >= 1 && signGroup(label) <= 8),
+  ).toBe(true);
   const signs: TrackedSign[] = [CURVE_LEFT, KEEP_RIGHT, LIMIT(50), STOP].map((label, i) => ({
     id: i,
     confirmed: true,

@@ -39,5 +39,9 @@ export function topClasses(
       classes.push({ classId, label: labels[classId], score });
   }
   if (!classes.length) return [{ classId: -1, label: 'Unknown', score: bestScore }];
-  return classes.sort((a, b) => b.score - a.score || a.classId - b.classId).slice(0, topK);
+  classes.sort((a, b) => b.score - a.score || a.classId - b.classId);
+  // The model's own "Unknown" class (non-signs) is reported like a below-threshold result.
+  if (classes[0].label === 'Unknown')
+    return [{ classId: -1, label: 'Unknown', score: classes[0].score }];
+  return classes.filter((item) => item.label !== 'Unknown').slice(0, topK);
 }

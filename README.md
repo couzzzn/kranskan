@@ -122,6 +122,8 @@ To add classes, extend `classes.csv` / `class_map.csv` (or add a new dataset to 
 The output format stays YOLOv8 `[1, 5, 8400]`, so the contract and the app don't change. Ultralytics can't
 export TFLite on Windows, so `train_detector.py` exports ONNX, scales boxes to 0..1 and converts with
 onnx2tf from `.venv-export`. Copy `training/runs/sign_detector*/weights/sign_detector.tflite` to `models/`.
+Compare detectors on the held-out test scenes (recall/precision per country and sign size):
+`.venv\Scripts\python training\evaluate_detector.py models\sign_detector.tflite <new>.tflite`.
 The older Roboflow notebooks (`detector_yolov8.ipynb`, `detector_yolov10.ipynb`) need
 `ROBOFLOW_API_KEY`, `ROBOFLOW_WORKSPACE`, `ROBOFLOW_PROJECT`, `ROBOFLOW_VERSION`. Never commit API keys.
 
@@ -141,9 +143,13 @@ Then update `labels.txt` and `model_contract.json`
 ## Status / next steps
 
 - [x] Reference pipeline + tests working with the bundled models.
-- [x] Classifier v2: 59 Polish sign classes from GTSRB + BelgiumTSC, MobileNetV3-Small, RGB 64×64.
-      Test accuracy 96.6% float / 91.8% INT8 (14k held-out images). Prefer the float model.
-- [ ] Add real Polish photos (yellow A-series, D-40/D-41, A-9, B-9, D-2) and an `unknown` class.
+- [x] Classifier v3: 88 Polish sign classes + `Unknown`, trained on European street scenes (incl. Poland)
+      + GTSRB, MobileNetV3-Small RGB 80×80. Test accuracy 97.0% float / 88.6% INT8; Polish street photos
+      87.4% (v2: 57.5%). Prefer the float model.
+- [x] Detector v2: YOLOv8n trained on European street scenes (Kaggle/Colab GPU). Test recall 87% / precision
+      83% (old: 69% / 67%); Polish photos recall 60% (old 31%); signs >96 px 98%. Kept float32: full INT8
+      dropped recall to 39%, and in onnxruntime-web float32 is already faster than the old INT8 detector.
+- [ ] Synthetic training data from official Polish sign drawings + screen-capture augmentation.
 - [ ] Retrain detector (YOLOv10 per project doc); export TFLite.
 - [x] Browser scanner, settings, history, and benchmark reporting.
 - [ ] Record benchmarks on a physical iPhone and Android device.
