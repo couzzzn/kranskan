@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "detector": {
     "file": "sign_detector.tflite",
     "file_onnx": "sign_detector.onnx",
@@ -31,7 +31,7 @@
     "file_int8_onnx": "sign_classifier_int8.onnx",
     "labels_file": "labels.txt",
     "input": {
-      "shape": [1, 64, 64, 3],
+      "shape": [1, 80, 80, 3],
       "dtype": "float32",
       "layout": "NHWC",
       "channel_order": "RGB",
@@ -39,7 +39,7 @@
       "resize": "stretch"
     },
     "output": {
-      "shape": [1, 59],
+      "shape": [1, 89],
       "dtype": "float32",
       "activation": "softmax"
     },

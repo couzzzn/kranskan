@@ -141,9 +141,11 @@ Then update `labels.txt` and `model_contract.json`
 ## Status / next steps
 
 - [x] Reference pipeline + tests working with the bundled models.
-- [x] Classifier v2: 59 Polish sign classes from GTSRB + BelgiumTSC, MobileNetV3-Small, RGB 64×64.
-      Test accuracy 96.6% float / 91.8% INT8 (14k held-out images). Prefer the float model.
-- [ ] Add real Polish photos (yellow A-series, D-40/D-41, A-9, B-9, D-2) and an `unknown` class.
+- [x] Classifier v3: 88 Polish sign classes + `Unknown`, trained on European street scenes (incl. Poland)
+      + GTSRB, MobileNetV3-Small RGB 80×80. Test accuracy 97.0% float / 88.6% INT8; Polish street photos
+      87.4% (v2: 57.5%). Prefer the float model.
+- [ ] Detector on European street scenes: train on a GPU (`training/detector_etsc_colab.ipynb`).
+- [ ] Synthetic training data from official Polish sign drawings + screen-capture augmentation.
 - [ ] Retrain detector (YOLOv10 per project doc); export TFLite.
 - [x] Browser scanner, settings, history, and benchmark reporting.
 - [ ] Record benchmarks on a physical iPhone and Android device.
