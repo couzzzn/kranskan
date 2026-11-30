@@ -3,3 +3,10 @@ tensorflow-cpu==2.15.1
 tf2onnx==1.16.1
 onnx>=1.15,<1.17
 numpy<2
+# Detector ONNX -> TFLite (train_detector.py; Ultralytics can't export TFLite on Windows)
+onnx2tf==1.20.0
+tf_keras==2.15.1
+onnx_graphsurgeon
+sng4onnx
+psutil
+onnxruntime<1.20

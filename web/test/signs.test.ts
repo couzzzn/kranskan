@@ -223,7 +223,7 @@ test('uncertain detections remain visible as Unknown and known votes cannot hide
     () => 0,
   );
   output.fill(0.01);
-  output[labels.indexOf(NO_ENTRY)] = 0.49;
+  output[labels.indexOf(NO_ENTRY)] = options.classificationThreshold * 0.75;
   const unknown = await runPipeline(
     frame,
     spec,

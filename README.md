@@ -77,20 +77,29 @@ py -3.12 -m venv .venv
 
 ## Training
 
-Datasets are not stored in the repo (`ml/data/` is git-ignored).
+Datasets are not stored in the repo (`ml/data/` is git-ignored). Both models are trained on:
 
-### Classifier (Polish sign codes)
-
-The classifier is trained on public European datasets mapped to Polish codes (`training/class_map.csv`):
-[GTSRB](https://benchmark.ini.rub.de/gtsrb_dataset.html) (Germany) and
-[BelgiumTSC](https://btsd.ethz.ch/shareddata/) (Belgium). Download and extract them into `ml/data/raw/`
-(`GTSRB/Final_Training`, `GTSRB/Final_Test`, `GT-final_test.csv`, `Training/`, `Testing/`).
+- [European Traffic Sign Collection](https://huggingface.co/datasets/dsilbermann/european_traffic_signs)
+  (22k street scenes, 39k signs; Poland, Slovenia, Croatia, Belgium, Germany, Russia; CC BY-NC-SA 4.0,
+  Polish part Apache 2.0). Download into `ml/data/raw/etsc/`:
+  `.venv-train\Scripts\python -c "from huggingface_hub import snapshot_download; snapshot_download('dsilbermann/european_traffic_signs', repo_type='dataset', local_dir='data/raw/etsc')"`
+- [GTSRB](https://benchmark.ini.rub.de/gtsrb_dataset.html) (classifier only), extracted into `ml/data/raw/`
+  (`GTSRB/Final_Training`, `GTSRB/Final_Test`, `GT-final_test.csv`).
 
 ```powershell
 cd ml
 py -3.12 -m venv .venv-train
-.venv-train\Scripts\python -m pip install tensorflow-cpu albumentations pandas scikit-learn matplotlib ai-edge-litert opencv-python
+.venv-train\Scripts\python -m pip install tensorflow-cpu albumentations pandas scikit-learn matplotlib ai-edge-litert opencv-python huggingface_hub
+.venv-train\Scripts\python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+.venv-train\Scripts\python -m pip install ultralytics
+```
 
+### Classifier (Polish sign codes)
+
+Source classes are mapped to Polish codes in `training/class_map.csv`. Supplementary plates/panels and
+random background patches form an `Unknown` class, so false detections are rejected instead of mislabelled.
+
+```powershell
 .venv-train\Scripts\python training\prepare_classifier_data.py     # -> data/classification/{train,val,test}.npz
 .venv-train\Scripts\python training\train_classifier.py            # -> training/runs/classifier-<time>/
 .venv-train\Scripts\python training\evaluate_classifier.py training\runs\classifier-<time>
@@ -99,15 +108,22 @@ py -3.12 -m venv .venv-train
 
 Training augments every sample: brightness/contrast/gamma (incl. dark), blur, low resolution, noise,
 JPEG artifacts, shadows, partial occlusion, small rotations/perspective, and turns white warning signs
-yellow (Polish A-series). It never flips images, except to create the mirrored partner of left/right
-pairs (e.g. A-3 from A-4). Classes with fewer than 25 training images are dropped automatically.
+from non-Polish sources yellow (Polish A-series). It never flips images, except to create the mirrored
+partner of left/right pairs (e.g. A-3 from A-4). Classes with fewer than 25 training images are dropped.
 To add classes, extend `classes.csv` / `class_map.csv` (or add a new dataset to `prepare_classifier_data.py`).
 
-### Detector
+### Detector (single class "sign", YOLOv8n)
 
-Notebooks in `ml/training/` are meant for a GPU machine (e.g. Colab). Install `requirements-train.txt`.
-Detection data (YOLO format, Roboflow): set `ROBOFLOW_API_KEY`, `ROBOFLOW_WORKSPACE`, `ROBOFLOW_PROJECT`,
-`ROBOFLOW_VERSION` environment variables. Never commit API keys.
+```powershell
+.venv-train\Scripts\python training\prepare_detector_data.py       # -> data/detection/ (YOLO format)
+.venv-train\Scripts\python training\train_detector.py              # CPU is slow; --device 0 on a GPU/Colab
+```
+
+The output format stays YOLOv8 `[1, 5, 8400]`, so the contract and the app don't change. Ultralytics can't
+export TFLite on Windows, so `train_detector.py` exports ONNX, scales boxes to 0..1 and converts with
+onnx2tf from `.venv-export`. Copy `training/runs/sign_detector*/weights/sign_detector.tflite` to `models/`.
+The older Roboflow notebooks (`detector_yolov8.ipynb`, `detector_yolov10.ipynb`) need
+`ROBOFLOW_API_KEY`, `ROBOFLOW_WORKSPACE`, `ROBOFLOW_PROJECT`, `ROBOFLOW_VERSION`. Never commit API keys.
 
 ### After any model change
 

@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "detector": {
     "file": "sign_detector.tflite",
     "file_onnx": "sign_detector.onnx",
@@ -55,7 +55,7 @@
         "zero_point": -128
       }
     },
-    "score_threshold": 0,
+    "score_threshold": 0.2,
     "top_k": 1,
     "max_crops": 3
   }

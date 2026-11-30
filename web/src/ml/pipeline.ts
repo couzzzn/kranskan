@@ -43,7 +43,7 @@ export function pipelineDefaults(contract: ModelContract): PipelineOptions {
   return {
     detectionThreshold: contract.detector.score_threshold,
     nmsIou: contract.detector.nms_iou_threshold,
-    classificationThreshold: Math.max(0.6, contract.classifier.score_threshold),
+    classificationThreshold: contract.classifier.score_threshold,
     topK: contract.classifier.top_k,
     maxCrops: contract.classifier.max_crops,
     targetFps: 12,
