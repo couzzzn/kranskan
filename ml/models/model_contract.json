@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "detector": {
     "file": "sign_detector.tflite",
     "file_onnx": "sign_detector.onnx",

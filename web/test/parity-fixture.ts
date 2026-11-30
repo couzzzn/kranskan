@@ -52,11 +52,12 @@ export function expectParity(result: PipelineResult, classScoreTolerance = 0.02)
     }[];
   } = JSON.parse(readFileSync(path.join(ml, 'samples/synthetic_scene.expected.json'), 'utf8'));
 
-  expect(result.signs.map((sign) => sign.classes[0]?.label)).toEqual(
-    expected.signs.map((sign) => sign.label),
+  // The app orders results by sign priority, Python by detection score; compare as sets.
+  expect(result.signs.map((sign) => sign.classes[0]?.label).sort()).toEqual(
+    expected.signs.map((sign) => sign.label).sort(),
   );
-  result.signs.forEach(({ box, classes }, index) => {
-    const gold = expected.signs[index];
+  result.signs.forEach(({ box, classes }) => {
+    const gold = expected.signs.find((sign) => sign.label === classes[0].label)!;
     expect(classes[0].classId).toBe(gold.class_id);
     [box.x1, box.y1, box.x2, box.y2].forEach((coord, i) => {
       expect(Math.abs(coord - gold.box[i])).toBeLessThanOrEqual(0.01);

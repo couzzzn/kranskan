@@ -71,7 +71,7 @@ def main():
     args = p.parse_args()
 
     if args.export_only:
-        print(f"TFLite: {export_tflite(args.export_only, args.imgsz)}")
+        print(f"TFLite: {export_tflite(args.export_only.resolve(), args.imgsz)}")
         return
 
     if args.device == "cpu":
