@@ -67,6 +67,7 @@ def main():
     p.add_argument("--export-only", type=Path, help="Skip training; export these weights")
     p.add_argument("--no-export", action="store_true", help="Train only (e.g. on Colab); export locally later")
     p.add_argument("--name", default="sign_detector")
+    p.add_argument("--project", type=Path, default=HERE / "runs", help="Where runs/checkpoints are saved")
     args = p.parse_args()
 
     if args.export_only:
@@ -86,7 +87,7 @@ def main():
         fraction=args.fraction, workers=8, patience=10, cos_lr=True, close_mosaic=5, single_cls=True,
         # Signs are small and read left/right; flipping would teach mirrored arrows as normal.
         fliplr=0.0, scale=0.5, degrees=3.0, hsv_h=0.01,
-        project=str(HERE / "runs"), name=args.name, exist_ok=False, resume=bool(args.resume), plots=True)
+        project=str(args.project), name=args.name, exist_ok=False, resume=bool(args.resume), plots=True)
 
     best = Path(model.trainer.best)
     if args.no_export:
