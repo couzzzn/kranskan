@@ -25,7 +25,7 @@ import tensorflow as tf  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 ML = HERE.parent
-SIZE = 64
+SIZE = 80
 
 
 def recolor_yellow(image: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -64,10 +64,9 @@ def to_input(images: np.ndarray) -> np.ndarray:
 
 
 class TrainSequence(keras.utils.PyDataset):
-    def __init__(self, images, labels, yellow_classes, num_classes, batch_size, seed=0, **kwargs):
+    def __init__(self, images, labels, yellow, num_classes, batch_size, seed=0, **kwargs):
         super().__init__(**kwargs)
-        self.images, self.labels = images, labels
-        self.yellow = np.isin(labels, list(yellow_classes))
+        self.images, self.labels, self.yellow = images, labels, yellow
         self.num_classes, self.batch_size = num_classes, batch_size
         self.aug = augmentations()
         self.rng = np.random.default_rng(seed)
@@ -140,14 +139,16 @@ def main():
     class_weight = dict(enumerate((weights / weights.mean()).tolist()))
 
     seq = TrainSequence(train["images"], train["labels"],
-                        yellow_classes=[i for i, c in enumerate(codes) if c.startswith("A-")],
+                        # Warning signs from other countries are white; Polish ones are already yellow.
+                        yellow=np.isin(train["labels"], [i for i, c in enumerate(codes) if c.startswith("A-")])
+                        & ~np.char.startswith(train["sources"].astype(str), "etsc-TROD"),
                         num_classes=len(codes), batch_size=args.batch_size,
                         workers=args.workers, use_multiprocessing=False, max_queue_size=16)
 
     run = HERE / "runs" / time.strftime("classifier-%Y%m%d-%H%M%S")
     run.mkdir(parents=True)
     model, base = build_model(len(codes))
-    loss = keras.losses.CategoricalCrossentropy(label_smoothing=0.1)
+    loss = keras.losses.CategoricalCrossentropy(label_smoothing=0.05)
 
     base.trainable = False
     model.compile(keras.optimizers.Adam(1e-3), loss, metrics=["accuracy"])
@@ -163,7 +164,7 @@ def main():
         callbacks=[keras.callbacks.EarlyStopping("val_accuracy", patience=6, restore_best_weights=True)])
 
     model.save(run / "model.keras")
-    (run / "labels.txt").write_text("\n".join(f"{c} {names[c]}" for c in codes) + "\n", encoding="utf-8")
+    (run / "labels.txt").write_text("\n".join(f"{c} {names[c]}".strip() for c in codes) + "\n", encoding="utf-8")
     (run / "history.json").write_text(json.dumps({"warmup": warmup.history, "finetune": finetune.history},
                                                  indent=1), encoding="utf-8")
     export_tflite(model, run, x_val[np.random.default_rng(0).permutation(len(x_val))[:500]])
