@@ -13,6 +13,8 @@ ml/training/*.log
 ml/training/bayesian_optim/
 ml/models/*_saved_model/
 *.pt
+# Current detector weights, needed to fine-tune it (e.g. on Kaggle)
+!ml/models/sign_detector.pt
 *.zip
 
 # Secrets
