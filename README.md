@@ -162,6 +162,9 @@ Then update `labels.txt` and `model_contract.json`
 - [x] Detector v2: YOLOv8n trained on European street scenes (Kaggle/Colab GPU). Test recall 87% / precision
       83% (old: 69% / 67%); Polish photos recall 60% (old 31%); signs >96 px 98%. Kept float32: full INT8
       dropped recall to 39%, and in onnxruntime-web float32 is already faster than the old INT8 detector.
+- [x] Detector v3: v2 fine-tuned for blur/weather/dusk/tilt (`--robust`), score threshold 0.2. Clean test
+      unchanged (recall 88%, small signs 56%, precision 79%); recall under motion blur 83→88%, fog 70→80%,
+      rain 81→88% (at the old 0.25 threshold).
 - [ ] Synthetic training data from official Polish sign drawings + screen-capture augmentation.
 - [ ] Retrain detector (YOLOv10 per project doc); export TFLite.
 - [x] Browser scanner, settings, history, and benchmark reporting.

@@ -23,6 +23,7 @@ ML = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ML))
 sys.path.insert(0, str(ML / "training"))
 from signrec.detector import SignDetector  # noqa: E402
+from signrec.config import CONTRACT  # noqa: E402
 
 SIZES = ((0, 32, "small <32px"), (32, 96, "medium 32-96px"), (96, 1e9, "large >96px"))
 # Warp bends whole scenes, not individual signs; it is evaluated on classifier crops instead.
@@ -81,6 +82,7 @@ def main():
     p.add_argument("--split", default="test")
     p.add_argument("--corrupt", action="store_true", help="Also evaluate under blur/weather/low light/JPEG")
     p.add_argument("--limit", type=int, help="Evaluate ~N images spread evenly over all datasets (faster)")
+    p.add_argument("--threshold", type=float, help="Detector score threshold (default: the contract's)")
     args = p.parse_args()
 
     with (ML / "training" / "class_map.csv").open(encoding="utf-8") as f:
@@ -91,7 +93,8 @@ def main():
              if line.strip()]
     if args.limit and args.limit < len(items):  # metadata is grouped by dataset, so take every k-th scene
         items = items[::-(-len(items) // args.limit)]
-    detectors = {m: SignDetector(m) for m in args.models}
+    config = {**CONTRACT["detector"], **({"score_threshold": args.threshold} if args.threshold else {})}
+    detectors = {m: SignDetector(m, config) for m in args.models}
     stats = score(detectors, items, images, sign_classes, None)
 
     names = sorted({g for s in stats.values() for g in s}, key=lambda g: (g != "all", g in [n for *_, n in SIZES], g))
