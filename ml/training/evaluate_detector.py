@@ -80,7 +80,7 @@ def main():
     p.add_argument("--etsc", type=Path, default=ML / "data" / "raw" / "etsc" / "etsc_yolo")
     p.add_argument("--split", default="test")
     p.add_argument("--corrupt", action="store_true", help="Also evaluate under blur/weather/low light/JPEG")
-    p.add_argument("--limit", type=int, help="Evaluate only the first N images (faster corrupted runs)")
+    p.add_argument("--limit", type=int, help="Evaluate ~N images spread evenly over all datasets (faster)")
     args = p.parse_args()
 
     with (ML / "training" / "class_map.csv").open(encoding="utf-8") as f:
@@ -88,7 +88,9 @@ def main():
                         if r["dataset"] == "etsc" and r["code"] != "Unknown"}
     images = args.etsc / "images" / args.split
     items = [json.loads(line) for line in (images / "metadata.jsonl").read_text(encoding="utf-8").splitlines()
-             if line.strip()][:args.limit]
+             if line.strip()]
+    if args.limit and args.limit < len(items):  # metadata is grouped by dataset, so take every k-th scene
+        items = items[::-(-len(items) // args.limit)]
     detectors = {m: SignDetector(m) for m in args.models}
     stats = score(detectors, items, images, sign_classes, None)
 
