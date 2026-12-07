@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RecognitionFrame } from '../camera/useWebRecognition';
-import { previewBox } from './previewGeometry';
+import type { Box } from '../ml/letterbox';
+import { placeBadge, previewBox } from './previewGeometry';
 import { colors } from './theme';
 
 export function SignOverlay({
@@ -12,56 +13,90 @@ export function SignOverlay({
   mirrored: boolean;
   fit: 'cover' | 'contain';
 }) {
-  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const svg = useRef<SVGSVGElement | null>(null);
+  const [view, setView] = useState({ width: 0, height: 0 });
   useEffect(() => {
-    const target = canvas.current;
+    const target = svg.current;
     if (!target) return;
-    const context = target.getContext('2d');
-    if (!context) return;
-
-    const draw = () => {
+    const resized = () => {
       const { width, height } = target.getBoundingClientRect();
-      if (!width || !height) return;
-      const ratio = window.devicePixelRatio || 1;
-      const pixelWidth = Math.round(width * ratio);
-      const pixelHeight = Math.round(height * ratio);
-      if (target.width !== pixelWidth) target.width = pixelWidth;
-      if (target.height !== pixelHeight) target.height = pixelHeight;
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.clearRect(0, 0, target.width, target.height);
-      context.setTransform(target.width / width, 0, 0, target.height / height, 0, 0);
-      if (!frame) return;
-      context.font = '700 13px system-ui, sans-serif';
-      context.lineWidth = 2;
-      context.textBaseline = 'middle';
-      for (const sign of frame.signs) {
-        const best = sign.classes[0];
-        if (!best) continue;
-        const { x1, y1, x2, y2 } = previewBox(
-          sign.box,
-          frame.frame,
-          { width, height },
-          mirrored,
-          fit,
-        );
-        if (x2 < 0 || x1 > width || y2 < 0 || y1 > height) continue;
-        context.strokeStyle = colors.accent;
-        context.strokeRect(x1, y1, x2 - x1, y2 - y1);
-        const label =
-          best.classId < 0 ? 'Unknown' : `${best.label} · ${Math.round(best.score * 100)}%`;
-        const labelWidth = Math.min(width, context.measureText(label).width + 12);
-        const x = Math.max(0, Math.min(x1, width - labelWidth));
-        const y = Math.max(0, Math.min(y1 - 24, height - 22));
-        context.fillStyle = colors.accent;
-        context.fillRect(x, y, labelWidth, 22);
-        context.fillStyle = colors.accentDark;
-        context.fillText(label, x + 6, y + 11, labelWidth - 12);
-      }
+      setView({ width, height });
     };
-    const observer = new ResizeObserver(draw);
+    const observer = new ResizeObserver(resized);
     observer.observe(target);
-    draw();
+    resized();
     return () => observer.disconnect();
-  }, [frame, mirrored, fit]);
-  return <canvas className="sign-overlay" aria-hidden="true" ref={canvas} />;
+  }, []);
+  const occupied: Box[] = [];
+  const marks =
+    view.width > 0 && view.height > 0
+      ? (frame?.signs ?? []).flatMap((sign, index) => {
+          const box = previewBox(sign.box, frame!.frame, view, mirrored, fit);
+          if (
+            box.x2 <= box.x1 ||
+            box.y2 <= box.y1 ||
+            box.x2 <= 0 ||
+            box.y2 <= 0 ||
+            box.x1 >= view.width ||
+            box.y1 >= view.height
+          )
+            return [];
+          const badge = placeBadge(box, occupied, view);
+          if (badge) occupied.push(badge);
+          return [{ id: sign.id, number: index + 1, box, badge }];
+        })
+      : [];
+  return (
+    <svg
+      ref={svg}
+      className="sign-overlay"
+      aria-hidden="true"
+      viewBox={`0 0 ${view.width || 1} ${view.height || 1}`}
+    >
+      {marks.map(({ id, box, badge }) => (
+        <g key={`box:${id}`} data-sign-id={id}>
+          <rect
+            className="sign-box"
+            x={box.x1}
+            y={box.y1}
+            width={box.x2 - box.x1}
+            height={box.y2 - box.y1}
+            fill="none"
+            stroke={colors.accent}
+            strokeWidth="1.5"
+          />
+          {badge && (
+            <line
+              x1={badge.x1 + 10}
+              y1={badge.y1 + 10}
+              x2={box.x1}
+              y2={box.y1}
+              stroke={colors.accent}
+              strokeWidth="1"
+              opacity="0.6"
+            />
+          )}
+        </g>
+      ))}
+      {marks.map(
+        ({ id, number, badge }) =>
+          badge && (
+            <g key={`badge:${id}`}>
+              <rect x={badge.x1} y={badge.y1} width="20" height="20" rx="3" fill={colors.accent} />
+              <text
+                x={badge.x1 + 10}
+                y={badge.y1 + 10}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill={colors.accentDark}
+                fontSize="12"
+                fontWeight="700"
+              >
+                {number}
+              </text>
+            </g>
+          ),
+      )}
+    </svg>
+  );
 }

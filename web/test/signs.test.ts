@@ -20,6 +20,7 @@ const named = (code: string) => {
 };
 const STOP = named('B-20');
 const MAIN_ROAD = named('D-1');
+const GIVE_WAY = named('A-7');
 const NO_ENTRY = named('B-2');
 const KEEP_RIGHT = named('C-9');
 const CURVE_LEFT = named('A-2');
@@ -68,7 +69,7 @@ test('every model label has a group; result order is priority, prohibitory, mand
     CURVE_LEFT,
   ]);
   expect(signGroup('Unsupported sign')).toBe(9);
-  expect(spokenSign(MAIN_ROAD)).toBe('main road sign');
+  expect(spokenSign(MAIN_ROAD)).toBe('Droga z pierwszeństwem');
   expect(spokenSign(NO_ENTRY)).toBeUndefined();
 });
 
@@ -123,31 +124,35 @@ test('ten detector boxes respect the three-crop default and results follow group
   expect(result.signs.map((sign) => sign.classes[0].label)).toEqual([STOP, KEEP_RIGHT, CURVE_LEFT]);
 });
 
-test('English announcements run one at a time, filter other groups and deduplicate frames', () => {
+test('Polish announcements run one at a time, filter other groups and deduplicate frames', () => {
   const { speaker, synthesis, utterance } = speech();
   speaker.announce([LIMIT(50), NO_ENTRY, STOP, LIMIT(50), CURVE_LEFT]);
   expect(synthesis.speak).toHaveBeenCalledTimes(1);
-  expect(utterance(0)).toMatchObject({ text: 'stop sign', lang: 'en-US' });
+  expect(utterance(0)).toMatchObject({ text: 'Stop', lang: 'pl-PL' });
   speaker.announce([LIMIT(50), STOP]);
   utterance(0).onend?.();
   expect(synthesis.speak).toHaveBeenCalledTimes(2);
-  expect(utterance(1).text).toBe('50 kilometers per hour');
+  expect(utterance(1).text).toBe('50 kilometrów na godzinę');
   utterance(1).onend?.();
   speaker.announce([STOP, LIMIT(50)]);
   expect(synthesis.speak).toHaveBeenCalledTimes(2);
 });
 
-test('announcements use an English voice independently of UI locale and advance on errors', () => {
+test('announcements use a Polish voice independently of UI locale and advance on errors', () => {
   const { speaker, synthesis, utterance } = speech();
-  const english = { lang: 'en-GB', localService: true } as SpeechSynthesisVoice;
+  const polish = { lang: 'pl-PL', localService: true } as SpeechSynthesisVoice;
   synthesis.getVoices.mockReturnValue([
-    { lang: 'pl-PL', localService: true } as SpeechSynthesisVoice,
-    english,
+    { lang: 'en-US', localService: true } as SpeechSynthesisVoice,
+    polish,
   ]);
   speaker.announce([LIMIT(30), MAIN_ROAD]);
-  expect(utterance(0)).toMatchObject({ text: 'main road sign', lang: 'en-GB', voice: english });
+  expect(utterance(0)).toMatchObject({
+    text: 'Droga z pierwszeństwem',
+    lang: 'pl-PL',
+    voice: polish,
+  });
   utterance(0).onerror?.();
-  expect(utterance(1).text).toBe('30 kilometers per hour');
+  expect(utterance(1).text).toBe('30 kilometrów na godzinę');
 });
 
 test('waiting announcements follow the current scene and cancel prevents late callbacks from speaking', () => {
@@ -156,7 +161,7 @@ test('waiting announcements follow the current scene and cancel prevents late ca
   speaker.announce([STOP, LIMIT(50)]);
   speaker.announce([STOP, LIMIT(80)]);
   utterance(0).onend?.();
-  expect(utterance(1).text).toBe('80 kilometers per hour');
+  expect(utterance(1).text).toBe('80 kilometrów na godzinę');
   utterance(1).onend?.();
   vi.advanceTimersByTime(5000);
   speaker.announce([STOP, LIMIT(60)]);
@@ -261,13 +266,13 @@ test('voice activation speaks synchronously, resumes Safari and then drains sign
   const { speaker, synthesis, utterance } = speech();
   speaker.activate();
   expect(synthesis.resume).toHaveBeenCalledOnce();
-  expect(utterance(0)).toMatchObject({ text: 'Voice enabled', lang: 'en-US' });
+  expect(utterance(0)).toMatchObject({ text: 'Głos włączony', lang: 'pl-PL' });
   speaker.announce([STOP, LIMIT(50)]);
   expect(synthesis.speak).toHaveBeenCalledTimes(1);
   utterance(0).onend?.();
-  expect(utterance(1).text).toBe('stop sign');
+  expect(utterance(1).text).toBe('Stop');
   utterance(1).onend?.();
-  expect(utterance(2).text).toBe('50 kilometers per hour');
+  expect(utterance(2).text).toBe('50 kilometrów na godzinę');
 });
 
 test('activating again releases a silently blocked utterance', () => {
@@ -278,5 +283,68 @@ test('activating again releases a silently blocked utterance', () => {
   utterance(0).onend?.();
   expect(synthesis.speak).toHaveBeenCalledTimes(2);
   utterance(1).onend?.();
-  expect(utterance(2).text).toBe('30 kilometers per hour');
+  expect(utterance(2).text).toBe('30 kilometrów na godzinę');
+});
+
+test('all eight application groups follow the requested order', () => {
+  const representatives = [
+    GIVE_WAY,
+    NO_ENTRY,
+    KEEP_RIGHT,
+    named('D-42'),
+    CURVE_LEFT,
+    'T-1 Odległość',
+    named('D-18'),
+    'D-23 Stacja paliwowa',
+  ];
+  expect(representatives.map(signGroup)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  const signs: TrackedSign[] = representatives
+    .map((label, index) => ({
+      id: index,
+      box: box(index),
+      confirmed: true,
+      classes: classification(label),
+    }))
+    .reverse();
+  expect(signs.sort(compareSigns).map((sign) => sign.classes[0].label)).toEqual(representatives);
+});
+
+test('only Stop, yield, main road and numeric speed limits are spoken across the entire model', () => {
+  const expected = labels.filter(
+    (label) => [STOP, GIVE_WAY, MAIN_ROAD].includes(label) || /^B-33-\d+ /.test(label),
+  );
+  expect(labels.filter((label) => spokenSign(label) !== undefined)).toEqual(expected);
+  expect(spokenSign(GIVE_WAY)).toBe('Ustąp pierwszeństwa');
+  expect(spokenSign(named('D-2'))).toBeUndefined();
+  expect(spokenSign(named('B-34'))).toBeUndefined();
+  expect(spokenSign('Unknown')).toBeUndefined();
+  for (const label of labels.filter((label) => /^B-33-\d+ /.test(label))) {
+    const speed = label.split(' ', 1)[0].split('-')[2];
+    expect(spokenSign(label)).toBe(`${speed} kilometrów na godzinę`);
+  }
+});
+
+test('yield joins priority signs before speed limits in the Polish speech queue', () => {
+  const { speaker, utterance, synthesis } = speech();
+  speaker.announce([LIMIT(50), GIVE_WAY, STOP, MAIN_ROAD, NO_ENTRY, KEEP_RIGHT, CURVE_LEFT]);
+  expect(utterance(0).text).toBe('Ustąp pierwszeństwa');
+  utterance(0).onend?.();
+  expect(utterance(1).text).toBe('Stop');
+  utterance(1).onend?.();
+  expect(utterance(2).text).toBe('Droga z pierwszeństwem');
+  utterance(2).onend?.();
+  expect(utterance(3).text).toBe('50 kilometrów na godzinę');
+  utterance(3).onend?.();
+  expect(synthesis.speak).toHaveBeenCalledTimes(4);
+});
+
+test('a Polish voice is preferred even when only a non-local Polish voice is available', () => {
+  const { speaker, utterance, synthesis } = speech();
+  const polish = { lang: 'pl-PL', localService: false } as SpeechSynthesisVoice;
+  synthesis.getVoices.mockReturnValue([
+    { lang: 'en-US', localService: true } as SpeechSynthesisVoice,
+    polish,
+  ]);
+  speaker.announce([STOP]);
+  expect(utterance(0)).toMatchObject({ lang: 'pl-PL', voice: polish });
 });

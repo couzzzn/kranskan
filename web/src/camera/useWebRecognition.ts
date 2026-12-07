@@ -190,12 +190,22 @@ export function useWebRecognition(
       handle = viaVideo ? element!.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
     }
     function tick(now: number) {
+      const previousWidth = preview.current?.width;
+      const previousHeight = preview.current?.height;
       if (
         preview.current &&
         now - lastPreview >= 1000 / 30 &&
         drawPreview(element!, preview.current)
       ) {
         lastPreview = now;
+        if (
+          previewReady &&
+          (preview.current.width !== previousWidth || preview.current.height !== previousHeight)
+        ) {
+          generation.current++;
+          resetTracker.current = true;
+          setFrame(null);
+        }
         if (!previewReady) {
           previewReady = true;
           setActive(true);

@@ -116,25 +116,37 @@ test('canvas resize must match boxes, labels and scores; empty scenes cannot est
   expect(resizeMatches({ ...reference, signs: [] }, { ...reference, signs: [] })).toBe(false);
 });
 
-test('preview draws decoded pixels edge to edge and replaces dimensions on every camera session', () => {
+test('preview commits resized frames only after decoding succeeds and reuses the staging canvas', () => {
   const drawImage = vi.fn();
+  const stageDraw = vi.fn();
+  const buffer = { width: 300, height: 150, getContext: () => ({ drawImage: stageDraw }) };
+  const createElement = vi.fn(() => buffer);
   const canvas = {
-    width: 300,
-    height: 150,
+    width: 1280,
+    height: 720,
     getContext: () => ({ drawImage }),
+    ownerDocument: { createElement },
   } as unknown as HTMLCanvasElement;
   const landscape = { videoWidth: 1280, videoHeight: 720, readyState: 2 } as HTMLVideoElement;
   expect(drawPreview(landscape, canvas)).toBe(true);
-  expect([canvas.width, canvas.height]).toEqual([1280, 720]);
   expect(drawImage).toHaveBeenLastCalledWith(landscape, 0, 0, 1280, 720);
   const portrait = { videoWidth: 720, videoHeight: 1280, readyState: 2 } as HTMLVideoElement;
+  stageDraw.mockImplementationOnce(() => {
+    throw new DOMException('Frame not ready', 'InvalidStateError');
+  });
+  expect(drawPreview(portrait, canvas)).toBe(false);
+  expect([canvas.width, canvas.height]).toEqual([1280, 720]);
+  expect(drawImage).toHaveBeenCalledTimes(1);
   expect(drawPreview(portrait, canvas)).toBe(true);
   expect([canvas.width, canvas.height]).toEqual([720, 1280]);
-  expect(drawImage).toHaveBeenLastCalledWith(portrait, 0, 0, 720, 1280);
+  expect(stageDraw).toHaveBeenLastCalledWith(portrait, 0, 0, 720, 1280);
+  expect(drawImage).toHaveBeenLastCalledWith(buffer, 0, 0);
+  expect(drawPreview(landscape, canvas)).toBe(true);
+  expect(createElement).toHaveBeenCalledOnce();
   expect(drawPreview({ ...portrait, readyState: 0 } as HTMLVideoElement, canvas)).toBe(false);
   drawImage.mockImplementationOnce(() => {
     throw new DOMException('Frame not ready', 'InvalidStateError');
   });
-  expect(drawPreview(portrait, canvas)).toBe(false);
-  expect(drawPreview(portrait, canvas)).toBe(true);
+  expect(drawPreview(landscape, canvas)).toBe(false);
+  expect(drawPreview(landscape, canvas)).toBe(true);
 });

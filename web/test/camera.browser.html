@@ -82,11 +82,13 @@
               currentSpeech = undefined;
             },
             speak(utterance) {
+              if (utterance.lang !== 'pl-PL')
+                throw new Error('Announcements must use Polish independently of UI language');
               spoken.push(utterance.text);
               currentSpeech = utterance;
               setTimeout(() => {
                 if (currentSpeech !== utterance) return;
-                if (utterance.text === 'Voice enabled') confirmations++;
+                if (utterance.text === 'Głos włączony') confirmations++;
                 utterance.onend?.();
               }, 40);
             },
@@ -97,7 +99,7 @@
         useStore.getState().setSettings({ provider: 'wasm', targetFps: 1, language: 'en' });
         await wait(() => button('Enable voice'));
         button('Enable voice').click();
-        if (spoken[0] !== 'Voice enabled')
+        if (spoken[0] !== 'Głos włączony')
           throw new Error('Speech was not started synchronously by the click');
         await wait(() => confirmations === 1);
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -121,12 +123,24 @@
                 getComputedStyle(document.querySelector('.live-feed')).visibility === 'visible' &&
                 document.querySelector('.sign-list')?.textContent.includes('Stop'),
             );
-            await wait(() => spoken.slice(spokenBefore).includes('stop sign'));
+            await wait(() => spoken.slice(spokenBefore).includes('Stop'));
+            const boxes = document.querySelectorAll('svg.sign-overlay .sign-box');
+            const rows = document.querySelectorAll('.sign-list .sign');
+            if (boxes.length !== rows.length || !boxes.length)
+              throw new Error('Overlay does not match the current detections');
+            const numbers = [...document.querySelectorAll('svg.sign-overlay text')].map(
+              (node) => node.textContent,
+            );
+            if (numbers.join(',') !== [...rows].map((_, i) => String(i + 1)).join(','))
+              throw new Error('Overlay numbers do not match the sign list');
             sizes.push(inspect());
             previous = video();
             if (opening < 2) {
               button('Stop camera').click();
               await wait(() => video() !== previous && !video().srcObject);
+              await wait(
+                () => document.querySelectorAll('svg.sign-overlay .sign-box').length === 0,
+              );
             }
           }
           if (sizes.some((size) => Math.abs(size.height - sizes[0].height) > 1))

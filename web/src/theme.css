@@ -536,6 +536,7 @@ select {
   border-radius: 9px;
 }
 .sign-icon {
+  font-weight: 700;
   width: 34px;
   height: 34px;
   display: grid;

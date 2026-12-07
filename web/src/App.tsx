@@ -47,11 +47,11 @@ function getPage(): Page {
 
 const sample = assetUrl('samples/synthetic_scene.png');
 
-function SignRow({ sign, detail }: { sign: HistoryItem; detail: string }) {
+function SignRow({ sign, detail, number }: { sign: HistoryItem; detail: string; number?: number }) {
   return (
     <div className="sign">
       <span className="sign-icon">
-        <Target size={18} strokeWidth={1.7} aria-hidden="true" />
+        {number ?? <Target size={18} strokeWidth={1.7} aria-hidden="true" />}
       </span>
       <div className="sign-text">
         <strong>{sign.label}</strong>
@@ -470,11 +470,12 @@ export function App() {
               </div>
               {frame?.signs.length ? (
                 <div className="sign-list">
-                  {frame.signs.map((sign) => {
+                  {frame.signs.map((sign, index) => {
                     const best = sign.classes[0];
                     return (
                       <SignRow
                         key={sign.id}
+                        number={index + 1}
                         detail={`${t.detection} ${Math.round(sign.box.score * 100)}%`}
                         sign={{
                           ...best,

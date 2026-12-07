@@ -16,10 +16,9 @@ export function createSignSpeaker(synthesis = window.speechSynthesis) {
 
   function start(text: string, label?: string) {
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    const voice = synthesis
-      .getVoices()
-      .find((voice) => voice.localService && /^en[-_]/i.test(voice.lang));
+    utterance.lang = 'pl-PL';
+    const voices = synthesis.getVoices().filter((voice) => /^pl(?:[-_]|$)/i.test(voice.lang));
+    const voice = voices.find((voice) => voice.localService) ?? voices[0];
     if (voice) {
       utterance.voice = voice;
       utterance.lang = voice.lang;
@@ -52,7 +51,7 @@ export function createSignSpeaker(synthesis = window.speechSynthesis) {
       if (!synthesis) return;
       if (current || synthesis.speaking || synthesis.pending) cancel();
       synthesis.resume();
-      start('Voice enabled');
+      start('Głos włączony');
     },
     announce(labels: string[]) {
       const now = Date.now();
