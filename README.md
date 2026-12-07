@@ -165,6 +165,8 @@ Then update `labels.txt` and `model_contract.json`
 - [x] Detector v3: v2 fine-tuned for blur/weather/dusk/tilt (`--robust`), score threshold 0.2. Clean test
       unchanged (recall 88%, small signs 56%, precision 79%); recall under motion blur 83→88%, fog 70→80%,
       rain 81→88% (at the old 0.25 threshold).
+- [x] Classifier v4: retrained with weather/blur/bent-plate augmentations. Clean test 96.7% float / 91.8% INT8
+      (v3: 97.0% / 88.6%); under rain 73.9→82.8%, snow 90.7→94.1%, fog 91.7→93.6%.
 - [ ] Synthetic training data from official Polish sign drawings + screen-capture augmentation.
 - [ ] Retrain detector (YOLOv10 per project doc); export TFLite.
 - [x] Browser scanner, settings, history, and benchmark reporting.

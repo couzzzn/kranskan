@@ -10,7 +10,7 @@
       "detection_score": 0.8505680561065674,
       "class_id": 36,
       "label": "B-20 Stop",
-      "class_score": 0.792363703250885
+      "class_score": 0.7298794984817505
     },
     {
       "box": [
@@ -22,10 +22,10 @@
       "detection_score": 0.7610499858856201,
       "class_id": 30,
       "label": "B-2 Zakaz wjazdu",
-      "class_score": 0.8809006214141846
+      "class_score": 0.9303083419799805
     }
   ],
-  "detect_ms": 168.69349999615224,
-  "classify_ms": 1.3442000054055825,
-  "total_ms": 170.03770000155782
+  "detect_ms": 183.19670000346377,
+  "classify_ms": 1.8591999978525564,
+  "total_ms": 185.05590000131633
 }
