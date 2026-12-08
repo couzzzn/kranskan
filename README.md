@@ -45,6 +45,8 @@ kranskan/
 │   │   ├── prepare_classifier_data.py
 │   │   ├── train_classifier.py      #   MobileNetV3-Small + augmentation -> TFLite float/INT8
 │   │   ├── evaluate_classifier.py   #   test-set accuracy, per-class metrics, confusions
+│   │   ├── corruptions.py           #   fixed blur/weather/warp corruptions for robustness evaluation
+│   │   ├── robust_finetune_kaggle.ipynb  # Kaggle GPU: robustness fine-tune of detector + classifier
 │   │   ├── install_classifier.py    #   copy a run into models/ + update the contract
 │   │   ├── classifier_cnn.ipynb     #   original CNN notebook (superseded)
 │   │   ├── prune_detector.py
@@ -106,8 +108,8 @@ random background patches form an `Unknown` class, so false detections are rejec
 .venv-train\Scripts\python training\install_classifier.py training\runs\classifier-<time>
 ```
 
-Training augments every sample: brightness/contrast/gamma (incl. dark), blur, low resolution, noise,
-JPEG artifacts, shadows, partial occlusion, small rotations/perspective, and turns white warning signs
+Training augments every sample: brightness/contrast/gamma (incl. dark), blur, fog/rain/snow, low resolution,
+noise, JPEG artifacts, shadows, partial occlusion, small rotations/perspective, bent-plate distortions, and turns white warning signs
 from non-Polish sources yellow (Polish A-series). It never flips images, except to create the mirrored
 partner of left/right pairs (e.g. A-3 from A-4). Classes with fewer than 25 training images are dropped.
 To add classes, extend `classes.csv` / `class_map.csv` (or add a new dataset to `prepare_classifier_data.py`).
@@ -124,6 +126,17 @@ export TFLite on Windows, so `train_detector.py` exports ONNX, scales boxes to 0
 onnx2tf from `.venv-export`. Copy `training/runs/sign_detector*/weights/sign_detector.tflite` to `models/`.
 Compare detectors on the held-out test scenes (recall/precision per country and sign size):
 `.venv\Scripts\python training\evaluate_detector.py models\sign_detector.tflite <new>.tflite`.
+
+### Robustness (blur, weather, dusk, tilted / bent signs)
+
+`training/robust_finetune_kaggle.ipynb` fine-tunes the current detector (`models/sign_detector.pt`,
+`train_detector.py --weights models/sign_detector.pt --robust`) and retrains the classifier on a Kaggle GPU.
+Measure before/after with fixed, reproducible corruptions (`training/corruptions.py`):
+
+```powershell
+.venv\Scripts\python training\evaluate_detector.py models\sign_detector.tflite <new>.tflite --corrupt --limit 800
+.venv-train\Scripts\python training\evaluate_classifier.py models --corrupt
+```
 The older Roboflow notebooks (`detector_yolov8.ipynb`, `detector_yolov10.ipynb`) need
 `ROBOFLOW_API_KEY`, `ROBOFLOW_WORKSPACE`, `ROBOFLOW_PROJECT`, `ROBOFLOW_VERSION`. Never commit API keys.
 
@@ -149,6 +162,11 @@ Then update `labels.txt` and `model_contract.json`
 - [x] Detector v2: YOLOv8n trained on European street scenes (Kaggle/Colab GPU). Test recall 87% / precision
       83% (old: 69% / 67%); Polish photos recall 60% (old 31%); signs >96 px 98%. Kept float32: full INT8
       dropped recall to 39%, and in onnxruntime-web float32 is already faster than the old INT8 detector.
+- [x] Detector v3: v2 fine-tuned for blur/weather/dusk/tilt (`--robust`), score threshold 0.2. Clean test
+      unchanged (recall 88%, small signs 56%, precision 79%); recall under motion blur 83→88%, fog 70→80%,
+      rain 81→88% (at the old 0.25 threshold).
+- [x] Classifier v4: retrained with weather/blur/bent-plate augmentations. Clean test 96.7% float / 91.8% INT8
+      (v3: 97.0% / 88.6%); under rain 73.9→82.8%, snow 90.7→94.1%, fog 91.7→93.6%.
 - [ ] Synthetic training data from official Polish sign drawings + screen-capture augmentation.
 - [ ] Retrain detector (YOLOv10 per project doc); export TFLite.
 - [x] Browser scanner, settings, history, and benchmark reporting.

@@ -5,6 +5,7 @@ Writes report.json (overall + per-source + per-class metrics, top confusions) in
 
 Usage (from ml/):
     .venv-train\\Scripts\\python training\\evaluate_classifier.py training\\runs\\classifier-YYYYMMDD-HHMMSS
+    .venv-train\\Scripts\\python training\\evaluate_classifier.py models --corrupt   # accuracy under blur/weather/warp
 """
 import argparse
 import json
@@ -18,6 +19,22 @@ from ai_edge_litert.interpreter import Interpreter
 from sklearn.metrics import classification_report
 
 ML = Path(__file__).resolve().parent.parent
+CORRUPT_PIXELS = 7  # blur strength on the 96 px stored crops, ~ a blurred 1080p frame's effect on a mid-size sign
+
+
+def corrupted_accuracy(model_path: Path, images: np.ndarray, labels: np.ndarray, sources: np.ndarray):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from corruptions import KINDS, apply
+
+    # GTSRB dominates the test set, so also report the real-world ETSC crops and the Polish subset.
+    groups = {"all": np.ones(len(labels), bool), "ETSC": sources != "gtsrb",
+              "Polish": np.char.startswith(sources.astype(str), "etsc-TROD-Polish12k")}
+    print(f"{'condition':<12}" + "".join(f"{g:>9}" for g in groups))
+    for kind in ("clean", *KINDS):
+        x = images if kind == "clean" else np.stack(
+            [apply(img, kind, seed=i, pixels=CORRUPT_PIXELS) for i, img in enumerate(images)])
+        ok = predict(model_path, x) == labels
+        print(f"{kind:<12}" + "".join(f"{ok[m].mean():>9.1%}" for m in groups.values()), flush=True)
 
 
 def predict(model_path: Path, images: np.ndarray) -> np.ndarray:
@@ -42,10 +59,14 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("run", type=Path)
     p.add_argument("--data", type=Path, default=ML / "data" / "classification")
+    p.add_argument("--corrupt", action="store_true", help="Float-model accuracy under each corruption; no report")
     args = p.parse_args()
 
     test = np.load(args.data / "test.npz")
     images, labels, sources = test["images"], test["labels"], test["sources"]
+    if args.corrupt:
+        corrupted_accuracy(args.run / "sign_classifier.tflite", images, labels, sources)
+        return
     names = (args.run / "labels.txt").read_text(encoding="utf-8").splitlines()
 
     report = {}

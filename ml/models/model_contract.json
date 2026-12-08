@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 9,
   "detector": {
     "file": "sign_detector.tflite",
     "file_onnx": "sign_detector.onnx",
@@ -21,7 +21,7 @@
       "rows": ["cx", "cy", "w", "h", "score"],
       "coordinates": "normalized 0..1 relative to the 640x640 letterboxed input"
     },
-    "score_threshold": 0.25,
+    "score_threshold": 0.2,
     "nms_iou_threshold": 0.25
   },
   "classifier": {

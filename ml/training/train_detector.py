@@ -28,6 +28,24 @@ CALIBRATION = "calibration_image_sample_data_20x128x128x3_float32.npy"
 
 # Float32 on purpose: full INT8 cut test recall from 87% to 39%, and in onnxruntime-web (the app) the float
 # model is already faster than the previous INT8 detector.
+def robust_augmentations() -> list:
+    """Pixel-level weather/blur/low-light effects; geometry (tilt, shear, perspective) is set in train()."""
+    os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
+    import albumentations as A
+
+    return [
+        A.OneOf([A.MotionBlur(blur_limit=(3, 11)), A.GaussianBlur(blur_limit=(3, 7)), A.Defocus(radius=(1, 3))],
+                p=0.35),
+        A.OneOf([A.RandomFog(fog_coef_range=(0.1, 0.35)), A.RandomRain(),
+                 A.RandomSnow(snow_point_range=(0.05, 0.15), brightness_coeff=1.5, method="texture")], p=0.2),
+        A.RandomGamma(gamma_limit=(70, 220), p=0.3),
+        A.RandomBrightnessContrast(brightness_limit=0.25, contrast_limit=0.25, p=0.3),
+        A.GaussNoise(std_range=(0.02, 0.07), p=0.2),
+        A.Downscale(scale_range=(0.4, 0.8), p=0.15),
+        A.ImageCompression(quality_range=(20, 90), p=0.3),
+    ]
+
+
 def export_tflite(weights: Path, imgsz: int) -> Path:
     import onnx
     from onnx import helper, numpy_helper
@@ -71,6 +89,10 @@ def main():
     p.add_argument("--no-export", action="store_true", help="Train only (e.g. on Colab); export locally later")
     p.add_argument("--name", default="sign_detector")
     p.add_argument("--project", type=Path, default=HERE / "runs", help="Where runs/checkpoints are saved")
+    p.add_argument("--weights", default="yolov8n.pt",
+                   help="Start weights: yolov8n.pt (COCO) or models/sign_detector.pt to fine-tune the current detector")
+    p.add_argument("--robust", action="store_true",
+                   help="Blur/weather/low-light augmentations + stronger tilt/shear/perspective, lower LR")
     args = p.parse_args()
 
     if args.export_only:
@@ -84,12 +106,15 @@ def main():
     if args.device == "cpu":
         torch.set_num_threads(os.cpu_count())
 
-    model = YOLO(str(args.resume) if args.resume else "yolov8n.pt")
+    model = YOLO(str(args.resume) if args.resume else args.weights)
+    # Fine-tuning an already good detector: lower LR and short warmup so it adapts rather than relearns.
+    robust = dict(augmentations=robust_augmentations(), degrees=8.0, shear=4.0, perspective=0.0007,
+                  lr0=0.002, warmup_epochs=1.0) if args.robust else dict(degrees=3.0)
     model.train(
         data=str(args.data), epochs=args.epochs, imgsz=args.imgsz, batch=args.batch, device=args.device,
         fraction=args.fraction, workers=8, patience=10, cos_lr=True, close_mosaic=5, single_cls=True,
         # Signs are small and read left/right; flipping would teach mirrored arrows as normal.
-        fliplr=0.0, scale=0.5, degrees=3.0, hsv_h=0.01,
+        fliplr=0.0, scale=0.5, hsv_h=0.01, **robust,
         project=str(args.project), name=args.name, exist_ok=False, resume=bool(args.resume), plots=True)
 
     best = Path(model.trainer.best)
