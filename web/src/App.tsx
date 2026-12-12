@@ -3,18 +3,15 @@ import {
   Camera,
   CameraOff,
   CircleAlert,
-  Clock3,
   Download,
   FileImage,
   FlaskConical,
-  ImagePlus,
   RefreshCw,
   ScanLine,
   Settings2,
   ShieldCheck,
   Square,
   Target,
-  Trash2,
   Zap,
   Volume2,
 } from 'lucide-react';
@@ -24,48 +21,49 @@ import { beginBenchmark, finishBenchmark, useBenchmark } from './benchmark/sessi
 import { useWebRecognition, type Facing } from './camera/useWebRecognition';
 import { providerName, useLocale } from './i18n';
 import { assetUrl, loadModelAssets, type ModelAssets } from './ml/models';
-import { defaultSettings, useStore, type HistoryItem } from './store/app';
+import type { TrackedSign } from './ml/tracker';
+import { defaultSettings, useStore } from './store/app';
 import { Benchmark } from './ui/Benchmark';
 import { Settings } from './ui/Settings';
 import { SignOverlay } from './ui/SignOverlay';
 
-type Page = 'scanner' | 'history' | 'benchmark' | 'settings';
-type Source = 'sample' | 'photo' | 'camera';
+type Page = 'scanner' | 'benchmark' | 'settings';
+type Source = 'sample' | 'camera';
 type InstallPrompt = Event & { prompt(): Promise<unknown> };
 
 const nav = [
   { page: 'scanner', icon: ScanLine },
-  { page: 'history', icon: Clock3 },
   { page: 'benchmark', icon: Activity },
   { page: 'settings', icon: Settings2 },
 ] as const;
 
 function getPage(): Page {
   const route = location.hash.slice(1);
-  return route === 'history' || route === 'benchmark' || route === 'settings' ? route : 'scanner';
+  return route === 'benchmark' || route === 'settings' ? route : 'scanner';
 }
 
 const sample = assetUrl('samples/synthetic_scene.png');
 
-function SignRow({ sign, detail, number }: { sign: HistoryItem; detail: string; number?: number }) {
+function SignRow({ sign, detail, number }: { sign: TrackedSign; detail: string; number: number }) {
+  const best = sign.classes[0];
+  if (!best) return null;
+  const alternatives = sign.classes.slice(1);
   return (
     <div className="sign">
-      <span className="sign-icon">
-        {number ?? <Target size={18} strokeWidth={1.7} aria-hidden="true" />}
-      </span>
+      <span className="sign-icon">{number}</span>
       <div className="sign-text">
-        <strong>{sign.label}</strong>
+        <strong>{best.label}</strong>
         <span className="muted">{detail}</span>
-        {sign.alternatives.length > 0 && (
+        {alternatives.length > 0 && (
           <span className="muted">
-            {sign.alternatives
+            {alternatives
               .map(({ label, score }) => `${label} ${Math.round(score * 100)}%`)
               .join(' · ')}
           </span>
         )}
       </div>
       <strong className="confidence">
-        {sign.classId < 0 ? '—' : `${Math.round(sign.score * 100)}%`}
+        {best.classId < 0 ? '—' : `${Math.round(best.score * 100)}%`}
       </strong>
     </div>
   );
@@ -74,23 +72,18 @@ function SignRow({ sign, detail, number }: { sign: HistoryItem; detail: string; 
 export function App() {
   const [page, setPage] = useState(getPage);
   const [source, setSource] = useState<Source>('sample');
-  const [photo, setPhoto] = useState(sample);
   const [requested, setRequested] = useState(false);
   const [facing, setFacing] = useState<Facing>('environment');
   const [assets, setAssets] = useState<ModelAssets | null>(null);
   const [contractFailed, setContractFailed] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
-  const [photoFailed, setPhotoFailed] = useState(false);
-  const file = useRef<HTMLInputElement | null>(null);
+  const [sampleFailed, setSampleFailed] = useState(false);
   const video = useRef<HTMLVideoElement | null>(null);
   const preview = useRef<HTMLCanvasElement | null>(null);
-  const photoUrl = useRef<string | null>(null);
   const imageRevision = useRef(0);
 
   const settings = useStore((state) => state.settings);
-  const history = useStore((state) => state.history);
-  const clearHistory = useStore((state) => state.clearHistory);
   const benchmark = useBenchmark();
   const { language, t } = useLocale();
   const canAnalyze = Boolean(assets?.files);
@@ -137,7 +130,6 @@ export function App() {
     return () => {
       active = false;
       imageRevision.current++;
-      if (photoUrl.current) URL.revokeObjectURL(photoUrl.current);
       window.removeEventListener('hashchange', route);
       window.removeEventListener('beforeinstallprompt', prompt);
       window.removeEventListener('appinstalled', installed);
@@ -159,7 +151,7 @@ export function App() {
 
   function camera() {
     imageRevision.current++;
-    setPhotoFailed(false);
+    setSampleFailed(false);
     scan.setIssue(null);
     if (requested) {
       setRequested(false);
@@ -172,26 +164,22 @@ export function App() {
     }
   }
 
-  async function openImage(selected?: File) {
+  async function scanSample() {
     scan.activateSpeech();
     const revision = ++imageRevision.current;
     setRequested(false);
     finishBenchmark('stopped');
     scan.setFrame(null);
     scan.setIssue(null);
-    setPhotoFailed(false);
-    if (photoUrl.current) URL.revokeObjectURL(photoUrl.current);
-    photoUrl.current = selected ? URL.createObjectURL(selected) : null;
-    const url = photoUrl.current ?? sample;
-    setPhoto(url);
-    setSource(selected ? 'photo' : 'sample');
+    setSampleFailed(false);
+    setSource('sample');
     if (!canAnalyze) return;
     const image = new Image();
-    image.src = url;
+    image.src = sample;
     try {
       await image.decode();
     } catch {
-      if (revision === imageRevision.current) setPhotoFailed(true);
+      if (revision === imageRevision.current) setSampleFailed(true);
       return;
     }
     if (revision !== imageRevision.current) return;
@@ -213,21 +201,13 @@ export function App() {
   }
 
   const title =
-    page === 'history'
-      ? t.historyTitle
-      : page === 'benchmark'
-        ? t.benchmarkTitle
-        : page === 'settings'
-          ? t.settingsTitle
-          : t.scanTitle;
+    page === 'benchmark' ? t.benchmarkTitle : page === 'settings' ? t.settingsTitle : t.scanTitle;
   const subtitle =
-    page === 'history'
-      ? t.historyDescription
-      : page === 'benchmark'
-        ? t.benchmarkDescription
-        : page === 'settings'
-          ? t.settingsDescription
-          : t.scanDescription;
+    page === 'benchmark'
+      ? t.benchmarkDescription
+      : page === 'settings'
+        ? t.settingsDescription
+        : t.scanDescription;
   const memoryBytes = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
     ?.usedJSHeapSize;
   const still = source !== 'camera';
@@ -326,10 +306,10 @@ export function App() {
               />
               {still && (
                 <img
-                  src={photo}
+                  src={sample}
                   className="feed"
                   alt={t[source]}
-                  onError={() => setPhotoFailed(true)}
+                  onError={() => setSampleFailed(true)}
                 />
               )}
               {!still && !scan.active && (
@@ -422,34 +402,15 @@ export function App() {
                 type="button"
                 className="button"
                 disabled={scan.loading}
-                onClick={() => file.current?.click()}
-              >
-                <ImagePlus size={18} aria-hidden="true" /> {t.upload}
-              </button>
-              <button
-                type="button"
-                className="button"
-                disabled={scan.loading}
-                onClick={() => void openImage()}
+                onClick={() => void scanSample()}
               >
                 <FlaskConical size={18} aria-hidden="true" /> {canAnalyze ? t.trySample : t.sample}
               </button>
-              <input
-                type="file"
-                ref={file}
-                accept="image/*"
-                hidden
-                onChange={(event) => {
-                  const selected = event.target.files?.[0];
-                  if (selected) void openImage(selected);
-                  event.target.value = '';
-                }}
-              />
             </div>
-            {(scan.issue || photoFailed) && (
+            {(scan.issue || sampleFailed) && (
               <div className="error" role="alert">
                 <CircleAlert size={18} aria-hidden="true" />{' '}
-                {photoFailed ? t.invalidPhoto : scan.issue ? t[scan.issue] : ''}
+                {sampleFailed ? t.invalidSample : scan.issue ? t[scan.issue] : ''}
               </div>
             )}
             {benchmark.phase !== 'idle' && (
@@ -471,17 +432,12 @@ export function App() {
               {frame?.signs.length ? (
                 <div className="sign-list">
                   {frame.signs.map((sign, index) => {
-                    const best = sign.classes[0];
                     return (
                       <SignRow
                         key={sign.id}
                         number={index + 1}
                         detail={`${t.detection} ${Math.round(sign.box.score * 100)}%`}
-                        sign={{
-                          ...best,
-                          seenAt: frame.capturedAt,
-                          alternatives: sign.classes.slice(1),
-                        }}
+                        sign={sign}
                       />
                     );
                   })}
@@ -517,34 +473,6 @@ export function App() {
           </aside>
         </div>
 
-        {page === 'history' && (
-          <section className="panel history">
-            <div className="panel-heading">
-              <h2>{t.history}</h2>
-              {history.length > 0 && (
-                <button type="button" className="button" onClick={clearHistory}>
-                  <Trash2 size={16} aria-hidden="true" /> {t.clearHistory}
-                </button>
-              )}
-            </div>
-            {history.length ? (
-              <div className="sign-list">
-                {history.map((entry) => (
-                  <SignRow
-                    key={`${entry.classId}-${entry.seenAt}`}
-                    sign={entry}
-                    detail={new Date(entry.seenAt).toLocaleTimeString(language, {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="empty">{t.emptyHistory}</p>
-            )}
-          </section>
-        )}
         {page === 'settings' && assets && settings && (
           <Settings assets={assets} settings={settings} setSpeech={scan.setSpeech} />
         )}

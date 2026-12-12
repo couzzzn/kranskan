@@ -109,6 +109,11 @@
           button('Stop camera').click();
           await wait(() => button('Start camera'));
         }
+        if (
+          document.querySelector('input[type=file]') ||
+          document.querySelector('a[href="#history"]')
+        )
+          throw new Error('Removed features remain visible');
         const sizes = [];
         let previous;
         try {
@@ -128,11 +133,26 @@
             const rows = document.querySelectorAll('.sign-list .sign');
             if (boxes.length !== rows.length || !boxes.length)
               throw new Error('Overlay does not match the current detections');
-            const numbers = [...document.querySelectorAll('svg.sign-overlay text')].map(
-              (node) => node.textContent,
+            const captions = [...document.querySelectorAll('svg.sign-overlay text')];
+            if (
+              captions.length !== rows.length ||
+              captions.some((node, i) => !node.textContent.startsWith(`${i + 1}. `))
+            )
+              throw new Error('Overlay captions do not match the sign list');
+            const labels = [...document.querySelectorAll('svg.sign-overlay .sign-caption')].map(
+              (node) => node.getBoundingClientRect(),
             );
-            if (numbers.join(',') !== [...rows].map((_, i) => String(i + 1)).join(','))
-              throw new Error('Overlay numbers do not match the sign list');
+            labels.forEach((rect, index) =>
+              labels.slice(index + 1).forEach((other) => {
+                if (
+                  rect.left < other.right &&
+                  rect.right > other.left &&
+                  rect.top < other.bottom &&
+                  rect.bottom > other.top
+                )
+                  throw new Error('Sign captions overlap');
+              }),
+            );
             sizes.push(inspect());
             previous = video();
             if (opening < 2) {
@@ -149,8 +169,6 @@
           await wait(() => !video().paused);
           useStore.getState().setSettings({ classificationThreshold: 1 });
           await wait(() => document.querySelector('.sign-list')?.textContent.includes('Unknown'));
-          if (useStore.getState().history.some((item) => item.classId < 0))
-            throw new Error('Unknown entered history');
           latestCanvas.width = 720;
           latestCanvas.height = 1280;
           await wait(() => video().videoHeight === 1280);

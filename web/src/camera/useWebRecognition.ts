@@ -144,7 +144,6 @@ export function useWebRecognition(
           capturedAt: Date.now(),
         };
         setFrame(output);
-        useStore.getState().record(output);
         if (live) captureBenchmark(output, result.provider);
         if (useStore.getState().settings?.speech)
           speaker.announce(output.signs.map((sign) => sign.classes[0].label));

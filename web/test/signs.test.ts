@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { createSignSpeaker } from '../src/camera/speech';
-import { compareSigns, signGroup, spokenSign } from '../src/ml/signs';
+import { compareSigns, signCaption, signGroup, spokenSign } from '../src/ml/signs';
 import { trackDetections, trackingSteps, type TrackedSign } from '../src/ml/tracker';
 import { pipelineDefaults, runPipeline } from '../src/ml/pipeline';
 import { contract, labels } from './parity-fixture';
@@ -347,4 +347,13 @@ test('a Polish voice is preferred even when only a non-local Polish voice is ava
   ]);
   speaker.announce([STOP]);
   expect(utterance(0)).toMatchObject({ lang: 'pl-PL', voice: polish });
+});
+
+test('overlay captions explain the recognized sign without the model code', () => {
+  expect(signCaption(LIMIT(50))).toBe('Max 50 km/h');
+  expect(signCaption(STOP)).toBe('STOP · zatrzymaj się');
+  expect(signCaption(GIVE_WAY)).toBe('Ustąp pierwszeństwa');
+  expect(signCaption(CURVE_LEFT)).toBe('Zakręt w lewo');
+  expect(signCaption('Unknown')).toBe('Unknown');
+  expect(labels.every((label) => signCaption(label).length > 0)).toBe(true);
 });

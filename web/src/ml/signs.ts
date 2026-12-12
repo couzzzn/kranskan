@@ -72,6 +72,15 @@ export function spokenSign(label: string): string | undefined {
   return limit ? `${limit[1]} kilometrów na godzinę` : undefined;
 }
 
+export function signCaption(label: string): string {
+  const sign = code(label);
+  const limit = /^B-33-(\d+)$/.exec(sign);
+  if (limit) return `Max ${limit[1]} km/h`;
+  if (sign === 'B-20') return 'STOP · zatrzymaj się';
+  const name = label.replace(/^[A-Z]-\S+\s+/, '').replace(/^Niebezpieczn[ye]\s+/i, '');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 export function compareSigns(a: TrackedSign, b: TrackedSign): number {
   return (
     signGroup(a.classes[0]?.label) - signGroup(b.classes[0]?.label) || b.box.score - a.box.score
