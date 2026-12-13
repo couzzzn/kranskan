@@ -104,8 +104,8 @@ export function SignOverlay({
               x2={box.x1}
               y2={box.y1}
               stroke={colors.accent}
-              strokeWidth="1"
-              opacity="0.6"
+              strokeWidth="2.5"
+              opacity="0.9"
             />
           )}
         </g>

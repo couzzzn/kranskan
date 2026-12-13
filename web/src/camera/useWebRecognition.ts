@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { ModelAssets } from '../ml/models';
-import { holdSigns, type HeldSigns } from '../ml/tracker';
+import { cycleSigns, type DetectionCycle } from '../ml/tracker';
 import { adaptFrameRate } from './frameRate';
 import { RecognitionClient } from './recognitionClient';
 import type { WorkerResult } from './workerProtocol';
@@ -50,7 +50,7 @@ export function useWebRecognition(
   const reading = useRef(false);
   const completed = useRef<Promise<void>>(Promise.resolve());
   const resetTracker = useRef(true);
-  const held = useRef<HeldSigns>(new Map());
+  const cycle = useRef<DetectionCycle | null>(null);
   const slowFrames = useRef(0);
   const engine = useRef<RecognitionClient | null>(null);
   const generation = useRef(0);
@@ -143,8 +143,16 @@ export function useWebRecognition(
           signs: result.signs.filter((sign) => sign.confirmed && sign.classes.length),
           capturedAt: Date.now(),
         };
-        if (reset || !live) held.current.clear();
-        if (live) output.signs = holdSigns(held.current, output.signs, output.capturedAt);
+        if (reset || !live) cycle.current = null;
+        if (live) {
+          cycle.current = cycleSigns(
+            cycle.current,
+            output.signs,
+            output.capturedAt,
+            settings.maxCrops,
+          );
+          output.signs = cycle.current.signs;
+        }
         setFrame(output);
         if (useStore.getState().settings?.speech)
           speaker.announce(output.signs.map((sign) => sign.classes[0].label));

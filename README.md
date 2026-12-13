@@ -94,12 +94,3 @@ py -3.11 -m venv .venv-export
 .venv-export\Scripts\python -m pip install -r requirements-export.txt
 .venv-export\Scripts\python training\export_onnx.py
 ```
-
-## Status
-
-- [x] Detector v3: recall 88% / precision 79% on test scenes; robust to blur, fog and rain.
-- [x] Classifier v4: 96.7% test accuracy (91.8% INT8); robust to weather and bent plates.
-- [x] Browser scanner (camera or photo) with settings and voice.
-- [ ] Better detection of small / distant signs (recall 56% below 32 px).
-- [ ] Synthetic training data from official Polish sign drawings.
-- [ ] Measure speed on a physical iPhone and Android device (Settings → Show live timing).
