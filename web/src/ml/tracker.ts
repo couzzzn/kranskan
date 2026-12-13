@@ -119,21 +119,37 @@ export function trackDetections(
   return step.value;
 }
 
-export const holdMs = 3000;
-export type HeldSigns = Map<number, { sign: TrackedSign; seenAt: number }>;
+export const cycleMs = 5000;
+export interface DetectionCycle {
+  startedAt: number;
+  signs: TrackedSign[];
+}
 
-// Keeps each recognized sign on screen until holdMs after it was last seen (one per class).
-export function holdSigns(held: HeldSigns, signs: TrackedSign[], now: number): TrackedSign[] {
-  for (const sign of signs)
-    if (sign.classes[0]?.classId >= 0) held.set(sign.id, { sign, seenAt: now });
-  const shown = new Set(signs.map((sign) => sign.classes[0]?.classId));
-  const result = [...signs];
-  for (const [id, { sign, seenAt }] of held) {
-    if (now - seenAt >= holdMs) held.delete(id);
-    else if (!shown.has(sign.classes[0].classId)) {
-      shown.add(sign.classes[0].classId);
-      result.push(sign);
-    }
+// Collects up to `limit` recognized signs, keeps their labels fixed (boxes follow the track),
+// and clears them 5 s after the first one was captured.
+export function cycleSigns(
+  cycle: DetectionCycle | null,
+  signs: TrackedSign[],
+  now: number,
+  limit: number,
+): DetectionCycle {
+  const current =
+    cycle && cycle.signs.length && now - cycle.startedAt < cycleMs
+      ? cycle
+      : { startedAt: now, signs: [] };
+  const shown = current.signs.map((kept) => {
+    const seen = signs.find(
+      (sign) => sign.id === kept.id || sign.classes[0]?.classId === kept.classes[0].classId,
+    );
+    return seen ? { ...kept, box: seen.box } : kept;
+  });
+  for (const sign of signs) {
+    const best = sign.classes[0];
+    if (shown.length >= limit) break;
+    if (!best || best.classId < 0) continue;
+    if (shown.some((kept) => kept.id === sign.id || kept.classes[0].classId === best.classId))
+      continue;
+    shown.push(sign);
   }
-  return result;
+  return { startedAt: current.startedAt, signs: shown };
 }

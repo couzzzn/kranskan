@@ -13,7 +13,7 @@ import {
   Zap,
   Volume2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import { useWebRecognition, type Facing } from './camera/useWebRecognition';
 import { providerName, useLocale } from './i18n';
@@ -70,6 +70,7 @@ export function App() {
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
   const preview = useRef<HTMLCanvasElement | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   const settings = useStore((state) => state.settings);
   const { language, t } = useLocale();
@@ -129,6 +130,28 @@ export function App() {
     setPage(next);
   }
 
+  // iOS Safari can drop the click when the live overlay changes the page mid-tap, so act on touch release.
+  function navigate(next: Page) {
+    return {
+      onPointerDown: (event: PointerEvent) => {
+        touchStart.current = { x: event.clientX, y: event.clientY };
+      },
+      onPointerUp: (event: PointerEvent) => {
+        const start = touchStart.current;
+        if (
+          event.pointerType === 'touch' &&
+          start &&
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) < 10
+        )
+          go(next);
+      },
+      onClick: (event: MouseEvent) => {
+        event.preventDefault();
+        go(next);
+      },
+    };
+  }
+
   function camera() {
     scan.setIssue(null);
     if (requested) {
@@ -150,14 +173,7 @@ export function App() {
     <>
       <header className="topbar">
         <div className="topbar-inner">
-          <a
-            className="brand"
-            href="#scanner"
-            onClick={(event) => {
-              event.preventDefault();
-              go('scanner');
-            }}
-          >
+          <a className="brand" href="#scanner" {...navigate('scanner')}>
             <span className="logo">
               <ScanLine size={21} strokeWidth={2.2} aria-hidden="true" />
             </span>
@@ -169,10 +185,7 @@ export function App() {
                 key={item}
                 href={`#${item}`}
                 aria-current={page === item ? 'page' : undefined}
-                onClick={(event) => {
-                  event.preventDefault();
-                  go(item);
-                }}
+                {...navigate(item)}
               >
                 <Icon size={17} strokeWidth={1.8} aria-hidden="true" /> {t[item]}
               </a>
