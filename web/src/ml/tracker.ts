@@ -118,3 +118,22 @@ export function trackDetections(
   while (!step.done) step = steps.next(classify(step.value));
   return step.value;
 }
+
+export const holdMs = 3000;
+export type HeldSigns = Map<number, { sign: TrackedSign; seenAt: number }>;
+
+// Keeps each recognized sign on screen until holdMs after it was last seen (one per class).
+export function holdSigns(held: HeldSigns, signs: TrackedSign[], now: number): TrackedSign[] {
+  for (const sign of signs)
+    if (sign.classes[0]?.classId >= 0) held.set(sign.id, { sign, seenAt: now });
+  const shown = new Set(signs.map((sign) => sign.classes[0]?.classId));
+  const result = [...signs];
+  for (const [id, { sign, seenAt }] of held) {
+    if (now - seenAt >= holdMs) held.delete(id);
+    else if (!shown.has(sign.classes[0].classId)) {
+      shown.add(sign.classes[0].classId);
+      result.push(sign);
+    }
+  }
+  return result;
+}

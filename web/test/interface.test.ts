@@ -1,5 +1,5 @@
-import { reportCsv, summarize, type RunReport } from '../src/benchmark/metrics';
 import { expect, test } from 'vitest';
+import { holdSigns, type HeldSigns } from '../src/ml/tracker';
 import { captionLines, placeLabel, previewBox } from '../src/ui/previewGeometry';
 
 test('projects boxes in cover and contain mode with front camera mirroring', () => {
@@ -16,58 +16,28 @@ test('projects boxes in cover and contain mode with front camera mirroring', () 
   });
 });
 
-test('benchmarks summarize wall-time FPS and retain raw frames, percentiles and device samples in CSV', () => {
-  const stageTimes = { resizeMs: 3, detectorMs: 4, decodeMs: 5, classifierMs: 6, totalMs: 18 };
-  const report: RunReport = {
-    schemaVersion: 1,
-    status: 'complete',
-    startedAt: '2026-11-28T09:00:00.000Z',
-    durationMs: 1000,
-    plannedMs: 1000,
-    platform: 'web',
-    platformVersion: '35',
-    contractVersion: 2,
-    settings: {
-      targetFps: 15,
-      provider: 'webgpu',
-      speech: false,
-      language: 'system',
-      debug: false,
-      variant: 'int8',
-      detectionThreshold: 0.25,
-      classificationThreshold: 0,
-      nmsIou: 0.25,
-      topK: 1,
-      maxCrops: 3,
-    },
-    frames: [
-      { elapsedMs: 250, detections: 2, provider: 'wasm', ...stageTimes },
-      { elapsedMs: 750, detections: 3, provider: 'wasm', ...stageTimes, totalMs: 24 },
-    ],
-    telemetry: [
-      {
-        elapsedMs: 0,
-        batteryLevel: 0.5,
-        batteryTemperatureC: null,
-        thermalState: null,
-        memoryBytes: 2048,
-        memoryKind: 'jsHeap',
-      },
-    ],
-  };
-  const summary = summarize(report);
-  expect(summary).toMatchObject({
-    frames: 2,
-    fps: 2,
-    detectionsPerFrame: 2.5,
-    providers: ['wasm'],
+test('recognized signs stay visible for 3 s after they were last seen', () => {
+  const box = { x1: 0.1, y1: 0.1, x2: 0.2, y2: 0.2, score: 0.9 };
+  const sign = (id: number, classId: number, label: string) => ({
+    id,
+    box,
+    classes: [{ classId, label, score: 0.8 }],
+    confirmed: true,
   });
-  expect(summary.stages.at(-1)).toEqual({ stage: 'totalMs', p50Ms: 18, p95Ms: 24 });
-  const csv = reportCsv(report);
-  expect(csv).toContain('"summary"');
-  expect(csv).toContain('"totalMs",18,24');
-  expect(csv).toContain('"device"');
-  expect(csv).toContain('2048,"jsHeap",0.5,,');
+  const held: HeldSigns = new Map();
+  const labels = (now: number, signs: ReturnType<typeof sign>[]) =>
+    holdSigns(held, signs, now).map((shown) => shown.classes[0].label);
+
+  expect(labels(0, [sign(1, 36, 'B-20 Stop')])).toEqual(['B-20 Stop']);
+  expect(labels(2999, [])).toEqual(['B-20 Stop']);
+  expect(labels(2999, [sign(2, 30, 'B-2 Zakaz wjazdu')])).toEqual([
+    'B-2 Zakaz wjazdu',
+    'B-20 Stop',
+  ]);
+  // Same sign re-detected under a new track id is not shown twice.
+  expect(labels(3500, [sign(3, 30, 'B-2 Zakaz wjazdu')])).toEqual(['B-2 Zakaz wjazdu']);
+  expect(labels(6500, [sign(4, -1, 'Unknown')])).toEqual(['Unknown']);
+  expect(labels(6600, [])).toEqual([]);
 });
 
 test('crowded sign badges stay inside the view and never cover each other', () => {

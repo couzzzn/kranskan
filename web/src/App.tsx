@@ -1,11 +1,9 @@
 import {
-  Activity,
   Camera,
   CameraOff,
   CircleAlert,
   Download,
   FileImage,
-  FlaskConical,
   RefreshCw,
   ScanLine,
   Settings2,
@@ -17,32 +15,25 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
-import { beginBenchmark, finishBenchmark, useBenchmark } from './benchmark/session';
 import { useWebRecognition, type Facing } from './camera/useWebRecognition';
 import { providerName, useLocale } from './i18n';
-import { assetUrl, loadModelAssets, type ModelAssets } from './ml/models';
+import { loadModelAssets, type ModelAssets } from './ml/models';
 import type { TrackedSign } from './ml/tracker';
 import { defaultSettings, useStore } from './store/app';
-import { Benchmark } from './ui/Benchmark';
 import { Settings } from './ui/Settings';
 import { SignOverlay } from './ui/SignOverlay';
 
-type Page = 'scanner' | 'benchmark' | 'settings';
-type Source = 'sample' | 'camera';
+type Page = 'scanner' | 'settings';
 type InstallPrompt = Event & { prompt(): Promise<unknown> };
 
 const nav = [
   { page: 'scanner', icon: ScanLine },
-  { page: 'benchmark', icon: Activity },
   { page: 'settings', icon: Settings2 },
 ] as const;
 
 function getPage(): Page {
-  const route = location.hash.slice(1);
-  return route === 'benchmark' || route === 'settings' ? route : 'scanner';
+  return location.hash.slice(1) === 'settings' ? 'settings' : 'scanner';
 }
-
-const sample = assetUrl('samples/synthetic_scene.png');
 
 function SignRow({ sign, detail, number }: { sign: TrackedSign; detail: string; number: number }) {
   const best = sign.classes[0];
@@ -71,20 +62,16 @@ function SignRow({ sign, detail, number }: { sign: TrackedSign; detail: string; 
 
 export function App() {
   const [page, setPage] = useState(getPage);
-  const [source, setSource] = useState<Source>('sample');
   const [requested, setRequested] = useState(false);
   const [facing, setFacing] = useState<Facing>('environment');
   const [assets, setAssets] = useState<ModelAssets | null>(null);
   const [contractFailed, setContractFailed] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
-  const [sampleFailed, setSampleFailed] = useState(false);
   const video = useRef<HTMLVideoElement | null>(null);
   const preview = useRef<HTMLCanvasElement | null>(null);
-  const imageRevision = useRef(0);
 
   const settings = useStore((state) => state.settings);
-  const benchmark = useBenchmark();
   const { language, t } = useLocale();
   const canAnalyze = Boolean(assets?.files);
   const scan = useWebRecognition(video, preview, assets, requested && page === 'scanner', facing);
@@ -119,17 +106,13 @@ export function App() {
     const route = () => {
       const next = getPage();
       setPage(next);
-      if (next !== 'scanner') {
-        setRequested(false);
-        finishBenchmark('interrupted');
-      }
+      if (next !== 'scanner') setRequested(false);
     };
     window.addEventListener('hashchange', route);
     window.addEventListener('beforeinstallprompt', prompt);
     window.addEventListener('appinstalled', installed);
     return () => {
       active = false;
-      imageRevision.current++;
       window.removeEventListener('hashchange', route);
       window.removeEventListener('beforeinstallprompt', prompt);
       window.removeEventListener('appinstalled', installed);
@@ -141,77 +124,27 @@ export function App() {
   }, [language]);
 
   function go(next: Page) {
-    if (next !== 'scanner') {
-      setRequested(false);
-      finishBenchmark('stopped');
-    }
+    if (next !== 'scanner') setRequested(false);
     if (next !== page) location.hash = next;
     setPage(next);
   }
 
   function camera() {
-    imageRevision.current++;
-    setSampleFailed(false);
     scan.setIssue(null);
     if (requested) {
       setRequested(false);
-      finishBenchmark('stopped');
     } else {
       scan.activateSpeech();
       scan.setFrame(null);
-      setSource('camera');
       setRequested(true);
     }
   }
 
-  async function scanSample() {
-    scan.activateSpeech();
-    const revision = ++imageRevision.current;
-    setRequested(false);
-    finishBenchmark('stopped');
-    scan.setFrame(null);
-    scan.setIssue(null);
-    setSampleFailed(false);
-    setSource('sample');
-    if (!canAnalyze) return;
-    const image = new Image();
-    image.src = sample;
-    try {
-      await image.decode();
-    } catch {
-      if (revision === imageRevision.current) setSampleFailed(true);
-      return;
-    }
-    if (revision !== imageRevision.current) return;
-    await scan
-      .analyze(image, false, () => revision === imageRevision.current)
-      .catch(() => undefined);
-  }
-
-  function startBenchmark(duration: number) {
-    if (!settings || !assets?.files) return;
-    scan.activateSpeech();
-    beginBenchmark(duration, settings, assets.contract.version);
-    imageRevision.current++;
-    scan.setFrame(null);
-    scan.setIssue(null);
-    setSource('camera');
-    setRequested(true);
-    go('scanner');
-  }
-
-  const title =
-    page === 'benchmark' ? t.benchmarkTitle : page === 'settings' ? t.settingsTitle : t.scanTitle;
-  const subtitle =
-    page === 'benchmark'
-      ? t.benchmarkDescription
-      : page === 'settings'
-        ? t.settingsDescription
-        : t.scanDescription;
+  const title = page === 'settings' ? t.settingsTitle : t.scanTitle;
+  const subtitle = page === 'settings' ? t.settingsDescription : t.scanDescription;
   const memoryBytes = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
     ?.usedJSHeapSize;
-  const still = source !== 'camera';
-  const frame = scan.active || still ? scan.frame : null;
+  const frame = scan.active ? scan.frame : null;
 
   return (
     <>
@@ -276,16 +209,10 @@ export function App() {
             <div className="panel-heading">
               <h2>{t.viewfinder}</h2>
               <span className="engine-status" role="status">
-                {scan.loading
-                  ? t.preparing
-                  : scan.active
-                    ? t.cameraActive
-                    : frame
-                      ? t.scanComplete
-                      : t.ready}
+                {scan.loading ? t.preparing : scan.active ? t.cameraActive : t.ready}
               </span>
             </div>
-            <div className={!still && scan.active ? 'viewfinder live' : 'viewfinder'}>
+            <div className={scan.active ? 'viewfinder live' : 'viewfinder'}>
               <video
                 key={scan.cameraKey}
                 ref={video}
@@ -299,20 +226,11 @@ export function App() {
                 key={`preview:${scan.cameraKey}`}
                 ref={preview}
                 className={scan.mirrored ? 'feed live-feed mirror' : 'feed live-feed'}
-                hidden={still}
                 style={{ visibility: scan.active ? 'visible' : 'hidden' }}
                 role="img"
                 aria-label={t.camera}
               />
-              {still && (
-                <img
-                  src={sample}
-                  className="feed"
-                  alt={t[source]}
-                  onError={() => setSampleFailed(true)}
-                />
-              )}
-              {!still && !scan.active && (
+              {!scan.active && (
                 <div className="stopped">
                   <CameraOff size={32} strokeWidth={1.4} aria-hidden="true" />
                   <span role="status">
@@ -328,12 +246,12 @@ export function App() {
               </div>
               <div className="frame-status">
                 <span className={scan.active ? 'live-dot' : 'still-dot'} />
-                {t[source]}
+                {t.camera}
               </div>
               <SignOverlay
-                key={still ? 'overlay:still' : `overlay:${scan.cameraKey}`}
+                key={`overlay:${scan.cameraKey}`}
                 frame={frame}
-                mirrored={!still && scan.mirrored}
+                mirrored={scan.mirrored}
                 fit="contain"
               />
               {settings?.debug && frame && (
@@ -398,27 +316,10 @@ export function App() {
                   <Zap size={17} aria-hidden="true" /> {t.torch}
                 </button>
               )}
-              <button
-                type="button"
-                className="button"
-                disabled={scan.loading}
-                onClick={() => void scanSample()}
-              >
-                <FlaskConical size={18} aria-hidden="true" /> {canAnalyze ? t.trySample : t.sample}
-              </button>
             </div>
-            {(scan.issue || sampleFailed) && (
+            {scan.issue && (
               <div className="error" role="alert">
-                <CircleAlert size={18} aria-hidden="true" />{' '}
-                {sampleFailed ? t.invalidSample : scan.issue ? t[scan.issue] : ''}
-              </div>
-            )}
-            {benchmark.phase !== 'idle' && (
-              <div className="benchmark-banner">
-                <span>{benchmark.phase === 'waiting' ? t.waitingFrames : t.running}</span>
-                <button type="button" className="button" onClick={() => go('benchmark')}>
-                  {t.stop}
-                </button>
+                <CircleAlert size={18} aria-hidden="true" /> {t[scan.issue]}
               </div>
             )}
           </section>
@@ -431,16 +332,14 @@ export function App() {
               </div>
               {frame?.signs.length ? (
                 <div className="sign-list">
-                  {frame.signs.map((sign, index) => {
-                    return (
-                      <SignRow
-                        key={sign.id}
-                        number={index + 1}
-                        detail={`${t.detection} ${Math.round(sign.box.score * 100)}%`}
-                        sign={sign}
-                      />
-                    );
-                  })}
+                  {frame.signs.map((sign, index) => (
+                    <SignRow
+                      key={sign.id}
+                      number={index + 1}
+                      detail={`${t.detection} ${Math.round(sign.box.score * 100)}%`}
+                      sign={sign}
+                    />
+                  ))}
                 </div>
               ) : (
                 <div className="empty-state">
@@ -449,34 +348,12 @@ export function App() {
                 </div>
               )}
             </section>
-            <section className="panel">
-              <div className="panel-heading">
-                <h2>
-                  <Activity size={18} strokeWidth={1.8} aria-hidden="true" /> {t.lastScan}
-                </h2>
-              </div>
-              <dl className="details-list">
-                <div>
-                  <dt>{t.source}</dt>
-                  <dd>{t[source]}</dd>
-                </div>
-                <div>
-                  <dt>{t.processing}</dt>
-                  <dd>{frame ? `${Math.round(frame.times.totalMs)} ms` : '—'}</dd>
-                </div>
-                <div>
-                  <dt>{t.provider}</dt>
-                  <dd>{frame ? providerName[frame.provider] : '—'}</dd>
-                </div>
-              </dl>
-            </section>
           </aside>
         </div>
 
         {page === 'settings' && assets && settings && (
           <Settings assets={assets} settings={settings} setSpeech={scan.setSpeech} />
         )}
-        {page === 'benchmark' && <Benchmark available={canAnalyze} begin={startBenchmark} />}
 
         <footer>
           <span>

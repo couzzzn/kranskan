@@ -36,6 +36,16 @@ button:focus-visible,
 .topbar {
   background: #161d18;
   border-bottom: 1px solid var(--line);
+  padding-top: env(safe-area-inset-top);
+}
+/* With viewport-fit=cover iOS shows scrolled content blurred under the status bar; keep that strip solid. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top);
+  background: #161d18;
+  z-index: 100;
 }
 .topbar-inner {
   max-width: 1280px;
@@ -249,24 +259,6 @@ h1 {
 .empty-state p {
   margin: 0;
 }
-.details-list {
-  padding: 13px 17px;
-  font-size: 0.875rem;
-}
-.details-list > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 9px;
-  padding: 7px 0;
-}
-.details-list span {
-  color: var(--muted);
-}
-.details-list strong {
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  text-align: right;
-}
 .stopped {
   position: absolute;
   inset: 0;
@@ -288,13 +280,6 @@ h1 {
 }
 .error svg {
   flex-shrink: 0;
-}
-.settings {
-  max-width: 660px;
-}
-.empty {
-  color: var(--muted);
-  padding: 4px 17px 15px;
 }
 .setting-body {
   display: grid;
@@ -344,9 +329,6 @@ footer {
   .topbar-inner {
     padding-inline: 19px;
   }
-  .sidebar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 @media (max-width: 550px) {
   .topbar-inner {
@@ -362,9 +344,6 @@ footer {
   }
   .workspace {
     padding: 28px 13px 20px;
-  }
-  .sidebar {
-    grid-template-columns: 1fr;
   }
   .panel-heading {
     padding-inline: 13px;
@@ -552,8 +531,7 @@ select {
   display: grid;
   gap: 3px;
 }
-.muted,
-dt {
+.muted {
   color: var(--muted);
 }
 .sign-text .muted {
@@ -565,17 +543,7 @@ output {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-dl {
-  margin: 0;
-}
-dd {
-  margin: 0;
-  font-weight: 650;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.settings,
-.benchmark {
+.settings {
   display: grid;
   gap: 14px;
   width: 100%;
@@ -613,33 +581,6 @@ dd {
 .range output {
   min-width: 3.3em;
   text-align: right;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-}
-th,
-td {
-  padding: 9px 13px;
-  border-bottom: 1px solid var(--line);
-}
-th {
-  text-align: left;
-}
-thead {
-  color: var(--muted);
-}
-td {
-  font-variant-numeric: tabular-nums;
-}
-.benchmark-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--line);
 }
 footer {
   flex-wrap: wrap;
