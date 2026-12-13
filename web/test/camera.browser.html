@@ -168,7 +168,10 @@
           video().pause();
           await wait(() => !video().paused);
           useStore.getState().setSettings({ classificationThreshold: 1 });
-          await wait(() => document.querySelector('.sign-list')?.textContent.includes('Unknown'));
+          // Unknown results are not shown; the cycle clears once the captured Stop sign expires.
+          await wait(() =>
+            document.querySelector('.empty-state')?.textContent.includes('No signs'),
+          );
           latestCanvas.width = 720;
           latestCanvas.height = 1280;
           await wait(() => video().videoHeight === 1280);
@@ -180,7 +183,7 @@
             sizes,
             portrait,
             recognitionAtOneFps: 'Stop',
-            unknown: 'visible',
+            unknown: 'hidden',
             spoken,
             pauseRecovery: 'resumed',
             maxConcurrentOpens,

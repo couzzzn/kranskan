@@ -46,6 +46,7 @@ body::before {
   height: env(safe-area-inset-top);
   background: #161d18;
   z-index: 100;
+  pointer-events: none;
 }
 .topbar-inner {
   max-width: 1280px;
@@ -398,6 +399,7 @@ select {
   font-size: 0.875rem;
   text-decoration: none;
   white-space: nowrap;
+  touch-action: manipulation;
 }
 .navigation a[aria-current] {
   color: #d2f2ac;
