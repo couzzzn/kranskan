@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { captureBenchmark, finishBenchmark } from '../benchmark/session';
 import type { ModelAssets } from '../ml/models';
+import { holdSigns, type HeldSigns } from '../ml/tracker';
 import { adaptFrameRate } from './frameRate';
 import { RecognitionClient } from './recognitionClient';
 import type { WorkerResult } from './workerProtocol';
@@ -50,6 +50,7 @@ export function useWebRecognition(
   const reading = useRef(false);
   const completed = useRef<Promise<void>>(Promise.resolve());
   const resetTracker = useRef(true);
+  const held = useRef<HeldSigns>(new Map());
   const slowFrames = useRef(0);
   const engine = useRef<RecognitionClient | null>(null);
   const generation = useRef(0);
@@ -60,7 +61,6 @@ export function useWebRecognition(
       if (document.hidden) {
         if (stream.current) setIssue('cameraInterrupted');
         speaker.cancel();
-        finishBenchmark('interrupted');
       }
     };
     const restored = () => {
@@ -143,9 +143,9 @@ export function useWebRecognition(
           signs: result.signs.filter((sign) => sign.confirmed && sign.classes.length),
           capturedAt: Date.now(),
         };
+        if (reset || !live) held.current.clear();
+        if (live) output.signs = holdSigns(held.current, output.signs, output.capturedAt);
         setFrame(output);
-        useStore.getState().record(output);
-        if (live) captureBenchmark(output, result.provider);
         if (useStore.getState().settings?.speech)
           speaker.announce(output.signs.map((sign) => sign.classes[0].label));
       } catch {
@@ -155,7 +155,6 @@ export function useWebRecognition(
         }
         if (!relevant()) return;
         setIssue('modelFailure');
-        finishBenchmark('interrupted');
         throw new Error('Recognition failed');
       } finally {
         reading.current = false;
@@ -244,7 +243,6 @@ export function useWebRecognition(
           setFrame(null);
           setIssue('cameraInterrupted');
           speaker.cancel();
-          finishBenchmark('interrupted');
           retry = setTimeout(() => setRestart((value) => value + 1), 500);
         };
         setMirrored((track.getSettings().facingMode ?? facing) === 'user');
@@ -284,7 +282,6 @@ export function useWebRecognition(
               : 'cameraFailure',
         );
         setLoading(false);
-        finishBenchmark('interrupted');
       }
     }
     // Do not overlap getUserMedia requests when reopening before permission/startup finishes.

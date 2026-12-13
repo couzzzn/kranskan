@@ -135,8 +135,6 @@
           await wait(() => !video().paused);
           useStore.getState().setSettings({ classificationThreshold: 1 });
           await wait(() => document.querySelector('.sign-list')?.textContent.includes('Unknown'));
-          if (useStore.getState().history.some((item) => item.classId < 0))
-            throw new Error('Unknown entered history');
           latestCanvas.width = 720;
           latestCanvas.height = 1280;
           await wait(() => video().videoHeight === 1280);
