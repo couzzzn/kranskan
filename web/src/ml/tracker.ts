@@ -119,22 +119,22 @@ export function trackDetections(
   return step.value;
 }
 
-export const cycleMs = 5000;
 export interface DetectionCycle {
   startedAt: number;
   signs: TrackedSign[];
 }
 
 // Collects up to `limit` recognized signs, keeps their labels fixed (boxes follow the track),
-// and clears them 5 s after the first one was captured.
+// and clears them `durationMs` after the first one was captured.
 export function cycleSigns(
   cycle: DetectionCycle | null,
   signs: TrackedSign[],
   now: number,
   limit: number,
+  durationMs: number,
 ): DetectionCycle {
   const current =
-    cycle && cycle.signs.length && now - cycle.startedAt < cycleMs
+    cycle && cycle.signs.length && now - cycle.startedAt < durationMs
       ? cycle
       : { startedAt: now, signs: [] };
   const shown = current.signs.map((kept) => {

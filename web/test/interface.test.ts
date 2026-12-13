@@ -26,7 +26,7 @@ test('each 5 s detection cycle shows up to n signs, then clears', () => {
   });
   const state: { cycle: DetectionCycle | null } = { cycle: null };
   const shown = (now: number, signs: ReturnType<typeof sign>[]) => {
-    state.cycle = cycleSigns(state.cycle, signs, now, 2);
+    state.cycle = cycleSigns(state.cycle, signs, now, 2, 5000);
     return state.cycle.signs.map((kept) => kept.classes[0].label);
   };
 

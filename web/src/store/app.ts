@@ -6,6 +6,7 @@ import { pipelineDefaults, type PipelineOptions } from '../ml/pipeline';
 
 export interface Settings extends PipelineOptions {
   provider: Provider;
+  cycleSeconds: number;
   debug: boolean;
   speech: boolean;
   language: Language;
@@ -24,6 +25,7 @@ export function defaultSettings(contract: ModelContract): Settings {
     ...pipelineDefaults(contract),
     provider: isIOS() ? 'wasm' : 'webgpu',
     targetFps: isIOS() ? 5 : 12,
+    cycleSeconds: 5,
     debug: false,
     speech: false,
     language: 'system',
