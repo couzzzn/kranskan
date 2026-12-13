@@ -150,6 +150,7 @@ export function useWebRecognition(
             output.signs,
             output.capturedAt,
             settings.maxCrops,
+            settings.cycleSeconds * 1000,
           );
           output.signs = cycle.current.signs;
         }

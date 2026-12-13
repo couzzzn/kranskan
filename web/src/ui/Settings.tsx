@@ -3,7 +3,7 @@ import type { ModelAssets } from '../ml/models';
 import { defaultSettings, useStore, type Settings as Preferences } from '../store/app';
 
 type NumberField =
-  'detectionThreshold' | 'classificationThreshold' | 'nmsIou' | 'maxCrops' | 'topK' | 'targetFps';
+  'detectionThreshold' | 'classificationThreshold' | 'maxCrops' | 'cycleSeconds' | 'targetFps';
 
 function NumberControl({
   name,
@@ -95,15 +95,6 @@ export function Settings({
             suffix="%"
           />
           <NumberControl
-            name="nmsIou"
-            label={t.nms}
-            value={settings.nmsIou}
-            min={0}
-            max={1}
-            step={0.01}
-            suffix="%"
-          />
-          <NumberControl
             name="maxCrops"
             label={t.maxCrops}
             value={settings.maxCrops}
@@ -112,12 +103,13 @@ export function Settings({
             step={1}
           />
           <NumberControl
-            name="topK"
-            label={t.topK}
-            value={settings.topK}
+            name="cycleSeconds"
+            label={t.cycleSeconds}
+            value={settings.cycleSeconds}
             min={1}
-            max={assets.labels.length}
+            max={15}
             step={1}
+            suffix=" s"
           />
         </div>
       </section>
@@ -126,19 +118,6 @@ export function Settings({
           <h2>{t.performance}</h2>
         </div>
         <div className="setting-body">
-          <div className="setting-row">
-            <label htmlFor="provider">{t.provider}</label>
-            <select
-              id="provider"
-              value={settings.provider}
-              onChange={(event) =>
-                change({ provider: event.target.value === 'wasm' ? 'wasm' : 'webgpu' })
-              }
-            >
-              <option value="webgpu">{t.fallback}</option>
-              <option value="wasm">WASM</option>
-            </select>
-          </div>
           <NumberControl
             name="targetFps"
             label={t.fps}
