@@ -514,6 +514,7 @@ select {
   border-radius: 9px;
 }
 .sign-icon {
+  font-weight: 700;
   width: 34px;
   height: 34px;
   display: grid;
@@ -524,6 +525,8 @@ select {
   flex-shrink: 0;
 }
 .sign-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1;
   display: grid;
   gap: 3px;

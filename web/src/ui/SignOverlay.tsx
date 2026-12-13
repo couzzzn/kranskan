@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RecognitionFrame } from '../camera/useWebRecognition';
-import { previewBox } from './previewGeometry';
+import type { Box } from '../ml/letterbox';
+import { captionLines, placeLabel, previewBox } from './previewGeometry';
 import { colors } from './theme';
+import { signCaption } from '../ml/signs';
 
 export function SignOverlay({
   frame,
@@ -12,56 +14,135 @@ export function SignOverlay({
   mirrored: boolean;
   fit: 'cover' | 'contain';
 }) {
-  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const svg = useRef<SVGSVGElement | null>(null);
+  const [view, setView] = useState({ width: 0, height: 0, reserved: null as Box | null });
   useEffect(() => {
-    const target = canvas.current;
+    const target = svg.current;
     if (!target) return;
-    const context = target.getContext('2d');
-    if (!context) return;
-
-    const draw = () => {
-      const { width, height } = target.getBoundingClientRect();
-      if (!width || !height) return;
-      const ratio = window.devicePixelRatio || 1;
-      const pixelWidth = Math.round(width * ratio);
-      const pixelHeight = Math.round(height * ratio);
-      if (target.width !== pixelWidth) target.width = pixelWidth;
-      if (target.height !== pixelHeight) target.height = pixelHeight;
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.clearRect(0, 0, target.width, target.height);
-      context.setTransform(target.width / width, 0, 0, target.height / height, 0, 0);
-      if (!frame) return;
-      context.font = '700 13px system-ui, sans-serif';
-      context.lineWidth = 2;
-      context.textBaseline = 'middle';
-      for (const sign of frame.signs) {
-        const best = sign.classes[0];
-        if (!best) continue;
-        const { x1, y1, x2, y2 } = previewBox(
-          sign.box,
-          frame.frame,
-          { width, height },
-          mirrored,
-          fit,
-        );
-        if (x2 < 0 || x1 > width || y2 < 0 || y1 > height) continue;
-        context.strokeStyle = colors.accent;
-        context.strokeRect(x1, y1, x2 - x1, y2 - y1);
-        const label =
-          best.classId < 0 ? 'Unknown' : `${best.label} · ${Math.round(best.score * 100)}%`;
-        const labelWidth = Math.min(width, context.measureText(label).width + 12);
-        const x = Math.max(0, Math.min(x1, width - labelWidth));
-        const y = Math.max(0, Math.min(y1 - 24, height - 22));
-        context.fillStyle = colors.accent;
-        context.fillRect(x, y, labelWidth, 22);
-        context.fillStyle = colors.accentDark;
-        context.fillText(label, x + 6, y + 11, labelWidth - 12);
-      }
+    const resized = () => {
+      const bounds = target.getBoundingClientRect();
+      const status = target.parentElement?.querySelector('.frame-status')?.getBoundingClientRect();
+      setView({
+        width: bounds.width,
+        height: bounds.height,
+        reserved: status
+          ? {
+              x1: status.left - bounds.left,
+              y1: status.top - bounds.top,
+              x2: status.right - bounds.left,
+              y2: status.bottom - bounds.top,
+            }
+          : null,
+      });
     };
-    const observer = new ResizeObserver(draw);
+    const observer = new ResizeObserver(resized);
     observer.observe(target);
-    draw();
+    const status = target.parentElement?.querySelector('.frame-status');
+    if (status) observer.observe(status);
+    resized();
     return () => observer.disconnect();
-  }, [frame, mirrored, fit]);
-  return <canvas className="sign-overlay" aria-hidden="true" ref={canvas} />;
+  }, []);
+  const projected =
+    frame && view.width > 0 && view.height > 0
+      ? frame.signs.map((sign, index) => ({
+          sign,
+          index,
+          box: previewBox(sign.box, frame.frame, view, mirrored, fit),
+        }))
+      : [];
+  const occupied: Box[] = [
+    ...(view.reserved ? [view.reserved] : []),
+    ...projected.map((mark) => mark.box),
+  ];
+  const marks = projected.flatMap(({ sign, index, box }) => {
+    if (
+      box.x2 <= box.x1 ||
+      box.y2 <= box.y1 ||
+      box.x2 <= 0 ||
+      box.y2 <= 0 ||
+      box.x1 >= view.width ||
+      box.y1 >= view.height
+    )
+      return [];
+    const label = sign.classes[0]?.label ?? 'Unknown';
+    const maxWidth = Math.min(176, (view.width - 6) / 2);
+    const lines = captionLines(
+      `${index + 1}. ${signCaption(label)}`,
+      Math.max(1, Math.floor((maxWidth - 12) / 7.2)),
+    );
+    const size = {
+      width: Math.max(...lines.map((line) => line.length)) * 7.2 + 12,
+      height: lines.length * 14 + 10,
+    };
+    const badge = placeLabel(box, occupied, view, size);
+    if (badge) occupied.push(badge);
+    return [{ id: sign.id, label, lines, box, badge }];
+  });
+  return (
+    <svg
+      ref={svg}
+      className="sign-overlay"
+      aria-hidden="true"
+      viewBox={`0 0 ${view.width || 1} ${view.height || 1}`}
+    >
+      {marks.map(({ id, box, badge }) => (
+        <g key={`box:${id}`} data-sign-id={id}>
+          <rect
+            className="sign-box"
+            x={box.x1}
+            y={box.y1}
+            width={box.x2 - box.x1}
+            height={box.y2 - box.y1}
+            fill="none"
+            stroke={colors.accent}
+            strokeWidth="1.5"
+          />
+          {badge && (
+            <line
+              x1={(badge.x1 + badge.x2) / 2}
+              y1={(badge.y1 + badge.y2) / 2}
+              x2={box.x1}
+              y2={box.y1}
+              stroke={colors.accent}
+              strokeWidth="1"
+              opacity="0.6"
+            />
+          )}
+        </g>
+      ))}
+      {marks.map(
+        ({ id, label, lines, badge }) =>
+          badge && (
+            <g key={`badge:${id}`}>
+              <title>{label}</title>
+              <rect
+                className="sign-caption"
+                x={badge.x1}
+                y={badge.y1}
+                width={badge.x2 - badge.x1}
+                height={badge.y2 - badge.y1}
+                rx="3"
+                fill={colors.accent}
+              />
+              <text
+                x={badge.x1 + 6}
+                y={badge.y1 + 6}
+                textAnchor="start"
+                dominantBaseline="hanging"
+                fill={colors.accentDark}
+                fontSize="12"
+                fontWeight="700"
+                fontFamily="monospace"
+              >
+                {lines.map((line, index) => (
+                  <tspan key={index} x={badge.x1 + 6} dy={index ? 14 : 0}>
+                    {line}
+                  </tspan>
+                ))}
+              </text>
+            </g>
+          ),
+      )}
+    </svg>
+  );
 }

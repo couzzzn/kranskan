@@ -4,7 +4,6 @@ import {
   CircleAlert,
   Download,
   FileImage,
-  ImagePlus,
   RefreshCw,
   ScanLine,
   Settings2,
@@ -18,14 +17,13 @@ import { useEffect, useRef, useState } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 import { useWebRecognition, type Facing } from './camera/useWebRecognition';
 import { providerName, useLocale } from './i18n';
-import type { Classification } from './ml/classifier';
 import { loadModelAssets, type ModelAssets } from './ml/models';
+import type { TrackedSign } from './ml/tracker';
 import { defaultSettings, useStore } from './store/app';
 import { Settings } from './ui/Settings';
 import { SignOverlay } from './ui/SignOverlay';
 
 type Page = 'scanner' | 'settings';
-type Source = 'photo' | 'camera';
 type InstallPrompt = Event & { prompt(): Promise<unknown> };
 
 const nav = [
@@ -37,13 +35,13 @@ function getPage(): Page {
   return location.hash.slice(1) === 'settings' ? 'settings' : 'scanner';
 }
 
-function SignRow({ sign, detail }: { sign: Classification[]; detail: string }) {
-  const [best, ...alternatives] = sign;
+function SignRow({ sign, detail, number }: { sign: TrackedSign; detail: string; number: number }) {
+  const best = sign.classes[0];
+  if (!best) return null;
+  const alternatives = sign.classes.slice(1);
   return (
     <div className="sign">
-      <span className="sign-icon">
-        <Target size={18} strokeWidth={1.7} aria-hidden="true" />
-      </span>
+      <span className="sign-icon">{number}</span>
       <div className="sign-text">
         <strong>{best.label}</strong>
         <span className="muted">{detail}</span>
@@ -64,20 +62,14 @@ function SignRow({ sign, detail }: { sign: Classification[]; detail: string }) {
 
 export function App() {
   const [page, setPage] = useState(getPage);
-  const [source, setSource] = useState<Source>('camera');
-  const [photo, setPhoto] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
   const [facing, setFacing] = useState<Facing>('environment');
   const [assets, setAssets] = useState<ModelAssets | null>(null);
   const [contractFailed, setContractFailed] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null);
-  const [photoFailed, setPhotoFailed] = useState(false);
-  const file = useRef<HTMLInputElement | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
   const preview = useRef<HTMLCanvasElement | null>(null);
-  const photoUrl = useRef<string | null>(null);
-  const imageRevision = useRef(0);
 
   const settings = useStore((state) => state.settings);
   const { language, t } = useLocale();
@@ -121,8 +113,6 @@ export function App() {
     window.addEventListener('appinstalled', installed);
     return () => {
       active = false;
-      imageRevision.current++;
-      if (photoUrl.current) URL.revokeObjectURL(photoUrl.current);
       window.removeEventListener('hashchange', route);
       window.removeEventListener('beforeinstallprompt', prompt);
       window.removeEventListener('appinstalled', installed);
@@ -140,52 +130,21 @@ export function App() {
   }
 
   function camera() {
-    imageRevision.current++;
-    setPhotoFailed(false);
     scan.setIssue(null);
     if (requested) {
       setRequested(false);
     } else {
       scan.activateSpeech();
       scan.setFrame(null);
-      setSource('camera');
       setRequested(true);
     }
-  }
-
-  async function openImage(selected: File) {
-    scan.activateSpeech();
-    const revision = ++imageRevision.current;
-    setRequested(false);
-    scan.setFrame(null);
-    scan.setIssue(null);
-    setPhotoFailed(false);
-    if (photoUrl.current) URL.revokeObjectURL(photoUrl.current);
-    const url = URL.createObjectURL(selected);
-    photoUrl.current = url;
-    setPhoto(url);
-    setSource('photo');
-    if (!canAnalyze) return;
-    const image = new Image();
-    image.src = url;
-    try {
-      await image.decode();
-    } catch {
-      if (revision === imageRevision.current) setPhotoFailed(true);
-      return;
-    }
-    if (revision !== imageRevision.current) return;
-    await scan
-      .analyze(image, false, () => revision === imageRevision.current)
-      .catch(() => undefined);
   }
 
   const title = page === 'settings' ? t.settingsTitle : t.scanTitle;
   const subtitle = page === 'settings' ? t.settingsDescription : t.scanDescription;
   const memoryBytes = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
     ?.usedJSHeapSize;
-  const still = source !== 'camera';
-  const frame = scan.active || still ? scan.frame : null;
+  const frame = scan.active ? scan.frame : null;
 
   return (
     <>
@@ -250,16 +209,10 @@ export function App() {
             <div className="panel-heading">
               <h2>{t.viewfinder}</h2>
               <span className="engine-status" role="status">
-                {scan.loading
-                  ? t.preparing
-                  : scan.active
-                    ? t.cameraActive
-                    : frame
-                      ? t.scanComplete
-                      : t.ready}
+                {scan.loading ? t.preparing : scan.active ? t.cameraActive : t.ready}
               </span>
             </div>
-            <div className={!still && scan.active ? 'viewfinder live' : 'viewfinder'}>
+            <div className={scan.active ? 'viewfinder live' : 'viewfinder'}>
               <video
                 key={scan.cameraKey}
                 ref={video}
@@ -273,20 +226,11 @@ export function App() {
                 key={`preview:${scan.cameraKey}`}
                 ref={preview}
                 className={scan.mirrored ? 'feed live-feed mirror' : 'feed live-feed'}
-                hidden={still}
                 style={{ visibility: scan.active ? 'visible' : 'hidden' }}
                 role="img"
                 aria-label={t.camera}
               />
-              {still && photo && (
-                <img
-                  src={photo}
-                  className="feed"
-                  alt={t[source]}
-                  onError={() => setPhotoFailed(true)}
-                />
-              )}
-              {!still && !scan.active && (
+              {!scan.active && (
                 <div className="stopped">
                   <CameraOff size={32} strokeWidth={1.4} aria-hidden="true" />
                   <span role="status">
@@ -302,12 +246,12 @@ export function App() {
               </div>
               <div className="frame-status">
                 <span className={scan.active ? 'live-dot' : 'still-dot'} />
-                {t[source]}
+                {t.camera}
               </div>
               <SignOverlay
-                key={still ? 'overlay:still' : `overlay:${scan.cameraKey}`}
+                key={`overlay:${scan.cameraKey}`}
                 frame={frame}
-                mirrored={!still && scan.mirrored}
+                mirrored={scan.mirrored}
                 fit="contain"
               />
               {settings?.debug && frame && (
@@ -372,30 +316,10 @@ export function App() {
                   <Zap size={17} aria-hidden="true" /> {t.torch}
                 </button>
               )}
-              <button
-                type="button"
-                className="button"
-                disabled={scan.loading}
-                onClick={() => file.current?.click()}
-              >
-                <ImagePlus size={18} aria-hidden="true" /> {t.upload}
-              </button>
-              <input
-                type="file"
-                ref={file}
-                accept="image/*"
-                hidden
-                onChange={(event) => {
-                  const selected = event.target.files?.[0];
-                  if (selected) void openImage(selected);
-                  event.target.value = '';
-                }}
-              />
             </div>
-            {(scan.issue || photoFailed) && (
+            {scan.issue && (
               <div className="error" role="alert">
-                <CircleAlert size={18} aria-hidden="true" />{' '}
-                {photoFailed ? t.invalidPhoto : scan.issue ? t[scan.issue] : ''}
+                <CircleAlert size={18} aria-hidden="true" /> {t[scan.issue]}
               </div>
             )}
           </section>
@@ -408,11 +332,12 @@ export function App() {
               </div>
               {frame?.signs.length ? (
                 <div className="sign-list">
-                  {frame.signs.map((sign) => (
+                  {frame.signs.map((sign, index) => (
                     <SignRow
                       key={sign.id}
+                      number={index + 1}
                       detail={`${t.detection} ${Math.round(sign.box.score * 100)}%`}
-                      sign={sign.classes}
+                      sign={sign}
                     />
                   ))}
                 </div>
